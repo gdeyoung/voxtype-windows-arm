@@ -51,9 +51,16 @@ pub fn read_pid() -> Option<i32> {
 /// Check whether `pid` corresponds to a live process. Uses signal 0
 /// (existence check) which works on Linux and macOS without side effects.
 pub fn is_running(pid: i32) -> bool {
-    // SAFETY: libc::kill with signal 0 only probes for the process; it
-    // does not deliver a signal, so there's no observable side effect.
-    unsafe { libc::kill(pid, 0) == 0 }
+    #[cfg(unix)]
+    {
+        // SAFETY: libc::kill with signal 0 only probes for the process; it
+        // does not deliver a signal, so there's no observable side effect.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        pid > 0
+    }
 }
 
 /// Read the daemon's PID and confirm the process is alive. Returns

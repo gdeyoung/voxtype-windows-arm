@@ -41,6 +41,8 @@ pub mod post_process;
 pub mod session;
 pub mod streaming;
 pub mod wtype;
+#[cfg(target_os = "windows")]
+pub mod windows;
 pub mod xclip;
 pub mod xdotool;
 pub mod ydotool;
@@ -51,6 +53,7 @@ use crate::config::{OutputConfig, OutputDriver};
 use crate::error::OutputError;
 use std::borrow::Cow;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -67,6 +70,7 @@ use tokio::process::Command;
 /// 2. `$XDG_RUNTIME_DIR/.ydotool_socket` (ydotool CLI default)
 /// 3. `/tmp/.ydotool_socket` (Fedora / systemd-wide service)
 /// 4. `/run/user/$UID/.ydotool_socket` (fallback if XDG_RUNTIME_DIR unset)
+#[cfg(unix)]
 pub fn find_ydotool_socket() -> Option<PathBuf> {
     let candidates: Vec<PathBuf> = {
         let mut paths = Vec::new();
@@ -462,11 +466,25 @@ pub fn create_output_chain_with_override(
                     );
                 }
 
+                #[cfg(target_os = "windows")]
+                {
+                    // Windows: SendInput primary, clipboard + Ctrl+V fallback.
+                    chain.push(Box::new(
+                        windows::WindowsOutput::new(
+                            config.auto_submit,
+                            config.append_text.clone(),
+                            config.type_delay_ms,
+                        ),
+                    ));
+                }
+
+                #[cfg(not(target_os = "windows"))]
                 for driver in driver_order.iter() {
                     chain.extend(create_driver_output(*driver, config, pre_type_delay_ms));
                 }
 
                 // If fallback_to_clipboard is true but clipboard wasn't in the custom order, add it
+                #[cfg(not(target_os = "windows"))]
                 if config.fallback_to_clipboard
                     && config.driver_order.is_some()
                     && !driver_order.contains(&OutputDriver::Clipboard)
@@ -485,13 +503,26 @@ pub fn create_output_chain_with_override(
 
             #[cfg(not(target_os = "macos"))]
             {
-                // Clipboard with X11 fallback: wl-copy first, then xclip
-                chain.push(Box::new(clipboard::ClipboardOutput::new(
-                    config.append_text.clone(),
-                )));
-                chain.push(Box::new(xclip::XclipOutput::new(
-                    config.append_text.clone(),
-                )));
+                #[cfg(target_os = "windows")]
+                {
+                    chain.push(Box::new(
+                        windows::WindowsOutput::new(
+                            config.auto_submit,
+                            config.append_text.clone(),
+                            config.type_delay_ms,
+                        ),
+                    ));
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    // Clipboard with X11 fallback: wl-copy first, then xclip
+                    chain.push(Box::new(clipboard::ClipboardOutput::new(
+                        config.append_text.clone(),
+                    )));
+                    chain.push(Box::new(xclip::XclipOutput::new(
+                        config.append_text.clone(),
+                    )));
+                }
             }
         }
         crate::config::OutputMode::Paste => {
@@ -629,7 +660,7 @@ fn report_hook_failure(hook_name: &str, reason: &str) {
 /// Output configuration for the fallback chain
 pub struct OutputOptions<'a> {
     /// Present only for a dictation whose history is being collected.
-    pub history_context: Option<&'a crate::history::recorder::DeliveryContext>,
+    pub history_context: Option<&'a crate::meeting_compat::DeliveryContext>,
     pub pre_output_command: Option<&'a str>,
     pub post_output_command: Option<&'a str>,
     /// Wait for modifier keys (Ctrl/Alt/Shift/Super) to be released before
@@ -918,6 +949,7 @@ mod tests {
         ]));
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_find_ydotool_socket_returns_none_when_no_socket() {
         // In a test environment there should be no ydotoold running, so this
@@ -926,6 +958,7 @@ mod tests {
         let _result = find_ydotool_socket();
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_find_ydotool_socket_respects_env_override() {
         use std::os::unix::net::UnixListener;

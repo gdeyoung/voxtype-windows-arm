@@ -138,20 +138,27 @@ impl DotoolOutput {
     /// kernel returns ENXIO from a non-blocking write-open in that case,
     /// so we cleanly fall back to direct `dotool`.
     fn daemon_pipe_path() -> Option<PathBuf> {
-        use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
-        let path = std::env::var("DOTOOL_PIPE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("/tmp/dotool-pipe"));
-        let meta = std::fs::metadata(&path).ok()?;
-        if !meta.file_type().is_fifo() {
-            return None;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+            let path = std::env::var("DOTOOL_PIPE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from("/tmp/dotool-pipe"));
+            let meta = std::fs::metadata(&path).ok()?;
+            if !meta.file_type().is_fifo() {
+                return None;
+            }
+            std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&path)
+                .ok()?;
+            Some(path)
         }
-        std::fs::OpenOptions::new()
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(&path)
-            .ok()?;
-        Some(path)
+        #[cfg(not(unix))]
+        {
+            None
+        }
     }
 
     /// Emit a visible configuration warning when XKB overrides force the slow direct-dotool path.

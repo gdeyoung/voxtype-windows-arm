@@ -160,7 +160,10 @@ pub fn state_file_path() -> PathBuf {
 fn owning_daemon_pid() -> Option<i32> {
     let daemon = daemon_status::read_pid_if_alive()?;
     let me = std::process::id() as i32;
+    #[cfg(unix)]
     let parent = std::os::unix::process::parent_id() as i32;
+    #[cfg(not(unix))]
+    let parent = 0i32;
     (daemon == me || daemon == parent).then_some(daemon)
 }
 

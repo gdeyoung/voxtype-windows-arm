@@ -514,6 +514,7 @@ impl Default for TimeoutRunner {
 impl CommandRunner for TimeoutRunner {
     fn output(&self, program: &str, args: &[&str]) -> Option<String> {
         use std::io::Read;
+        #[cfg(unix)]
         use std::os::fd::AsRawFd;
         use std::process::{Command, Stdio};
 
@@ -541,6 +542,7 @@ impl CommandRunner for TimeoutRunner {
         let mut out = Vec::new();
         if let Some(mut stdout) = child.stdout.take() {
             // SAFETY: fcntl on a pipe fd we own; only flags are changed.
+            #[cfg(unix)]
             unsafe {
                 let fd = stdout.as_raw_fd();
                 let flags = libc::fcntl(fd, libc::F_GETFL);
@@ -623,7 +625,10 @@ fn place_link(plugins: &Path, target: &Path) -> io::Result<PathBuf> {
     if fs::symlink_metadata(&tmp).is_ok() {
         fs::remove_file(&tmp)?;
     }
+    #[cfg(unix)]
     std::os::unix::fs::symlink(target, &tmp)?;
+    #[cfg(not(unix))]
+    fs::copy(target, &tmp)?;
     if let Err(err) = fs::rename(&tmp, &link) {
         let _ = fs::remove_file(&tmp);
         return Err(err);
@@ -1225,6 +1230,7 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     const RESCAN: &str = "-q shell rescanPlugins";

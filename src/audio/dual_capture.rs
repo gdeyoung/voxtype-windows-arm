@@ -9,8 +9,9 @@
 //! the meeting echo canceller runs (`audio::echo_cancel`), the mic is
 //! recorded with `parec` too, from the canceller's source, which ALSA
 //! cannot name either.
-
+#[cfg(not(target_os = "windows"))]
 use super::cpal_capture::CpalCapture;
+#[cfg(not(target_os = "windows"))]
 use super::AudioCapture;
 use crate::config::AudioConfig;
 use crate::error::AudioError;
@@ -38,6 +39,7 @@ pub struct SourcedSample {
 }
 
 /// Capture from a PulseAudio/PipeWire source via a parec subprocess
+#[cfg(not(target_os = "windows"))]
 struct ParecCapture {
     /// Source name (PulseAudio/PipeWire source)
     source: String,
@@ -50,11 +52,12 @@ struct ParecCapture {
     /// Reader thread handle
     reader_thread: Option<std::thread::JoinHandle<()>>,
     /// Fed by the reader thread, for meeting.sock's level events
-    meter: Arc<crate::meeting::levels::TrackMeter>,
+    meter: Arc<crate::meeting_compat::levels::TrackMeter>,
 }
 
+#[cfg(not(target_os = "windows"))]
 impl ParecCapture {
-    fn new(source: String, meter: Arc<crate::meeting::levels::TrackMeter>) -> Self {
+    fn new(source: String, meter: Arc<crate::meeting_compat::levels::TrackMeter>) -> Self {
         Self::skipping(source, 0, meter)
     }
 
@@ -62,7 +65,7 @@ impl ParecCapture {
     fn skipping(
         source: String,
         skip: usize,
-        meter: Arc<crate::meeting::levels::TrackMeter>,
+        meter: Arc<crate::meeting_compat::levels::TrackMeter>,
     ) -> Self {
         Self {
             source,
@@ -179,6 +182,7 @@ impl ParecCapture {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 impl Drop for ParecCapture {
     fn drop(&mut self) {
         self.stop();
@@ -244,6 +248,7 @@ impl LoopbackIssue {
 }
 
 /// Where the microphone is recorded from.
+#[cfg(not(target_os = "windows"))]
 enum MicCapture {
     /// The configured device, via cpal/ALSA
     Cpal(CpalCapture),
@@ -251,7 +256,14 @@ enum MicCapture {
     Parec(ParecCapture),
 }
 
+#[cfg(target_os = "windows")]
+enum MicCapture {
+    /// The configured device, via cpal/ALSA
+    Cpal(super::cpal_capture::CpalCapture),
+}
+
 /// Dual audio capture for mic + loopback
+#[cfg(not(target_os = "windows"))]
 pub struct DualCapture {
     /// Microphone capture
     mic_capture: MicCapture,
@@ -260,13 +272,22 @@ pub struct DualCapture {
     /// Sample counter for timestamps
     sample_counter: u64,
     /// Per-track levels for meeting.sock, fed as the audio arrives
-    meters: crate::meeting::levels::MeetingMeters,
+    meters: crate::meeting_compat::levels::MeetingMeters,
     /// Feeds the microphone meter from the capture's chunk stream
     mic_meter_task: Option<tokio::task::JoinHandle<()>>,
     /// Why loopback was requested but is not recording, if it isn't
     loopback_issue: Option<LoopbackIssue>,
 }
 
+#[cfg(target_os = "windows")]
+pub struct DualCapture {
+    /// Microphone capture
+    mic_capture: MicCapture,
+    /// Sample counter for timestamps
+    sample_counter: u64,
+}
+
+#[cfg(not(target_os = "windows"))]
 impl DualCapture {
     /// Create a new dual capture instance
     pub fn new(
@@ -276,7 +297,7 @@ impl DualCapture {
         Self::with_mic(
             MicCapture::Cpal(CpalCapture::new(mic_config)?),
             loopback_device,
-            crate::meeting::levels::MeetingMeters::new(true),
+            crate::meeting_compat::levels::MeetingMeters::new(true),
         )
     }
 
@@ -285,10 +306,10 @@ impl DualCapture {
     pub fn new_metered(
         mic_config: &AudioConfig,
         loopback_device: Option<&str>,
-        mut meters: crate::meeting::levels::MeetingMeters,
+        mut meters: crate::meeting_compat::levels::MeetingMeters,
     ) -> Result<Self, AudioError> {
         if meters.loopback.is_none() {
-            meters.loopback = Some(crate::meeting::levels::TrackMeter::new());
+            meters.loopback = Some(crate::meeting_compat::levels::TrackMeter::new());
         }
         Self::with_mic(
             MicCapture::Cpal(CpalCapture::new(mic_config)?),
@@ -307,7 +328,7 @@ impl DualCapture {
         loopback_device: Option<&str>,
         delay_ms: u32,
     ) -> Result<Self, AudioError> {
-        let meters = crate::meeting::levels::MeetingMeters::new(true);
+        let meters = crate::meeting_compat::levels::MeetingMeters::new(true);
         Self::with_mic(
             MicCapture::Parec(ParecCapture::skipping(
                 mic_source.to_string(),
@@ -322,7 +343,7 @@ impl DualCapture {
     fn with_mic(
         mic_capture: MicCapture,
         loopback_device: Option<&str>,
-        mut meters: crate::meeting::levels::MeetingMeters,
+        mut meters: crate::meeting_compat::levels::MeetingMeters,
     ) -> Result<Self, AudioError> {
         let loopback_meter = meters
             .loopback
@@ -444,7 +465,7 @@ impl DualCapture {
     }
 
     /// The meters of this capture, for the level publisher.
-    pub fn meters(&self) -> crate::meeting::levels::MeetingMeters {
+    pub fn meters(&self) -> crate::meeting_compat::levels::MeetingMeters {
         self.meters.clone()
     }
 
@@ -520,6 +541,7 @@ impl DualCapture {
 }
 
 /// Samples from both sources
+#[cfg(not(target_os = "windows"))]
 #[derive(Debug, Clone, Default)]
 pub struct DualSamples {
     /// Microphone samples
@@ -528,6 +550,7 @@ pub struct DualSamples {
     pub loopback: Vec<f32>,
 }
 
+#[cfg(not(target_os = "windows"))]
 impl DualSamples {
     /// Check if there are any samples
     pub fn is_empty(&self) -> bool {
@@ -574,6 +597,7 @@ impl DualSamples {
 ///
 /// `sources` is `pactl list short sources` output: ID, NAME, DRIVER, FORMAT,
 /// STATUS separated by tabs.
+#[cfg(not(target_os = "windows"))]
 fn pick_monitor_source(default_sink: Option<&str>, sources: &str) -> Option<String> {
     let monitors: Vec<(&str, &str)> = sources
         .lines()

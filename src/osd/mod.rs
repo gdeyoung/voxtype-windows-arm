@@ -21,6 +21,7 @@
 pub mod config;
 pub mod frontend;
 pub mod gtk_env;
+#[cfg(unix)]
 pub mod ipc;
 pub mod placement;
 pub mod recipe;

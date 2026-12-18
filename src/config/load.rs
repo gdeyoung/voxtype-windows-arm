@@ -374,7 +374,7 @@ pub fn load_config(path: Option<&Path>) -> Result<Config, VoxtypeError> {
         config.meeting.announcement_voice = voice.trim().to_lowercase();
     }
     if let Ok(val) = std::env::var("VOXTYPE_MEETING_ANNOUNCEMENT_VOLUME") {
-        match crate::meeting::announce::parse_volume(&val) {
+        match crate::meeting_compat::parse_volume(&val) {
             Ok(volume) => config.meeting.announcement_volume = volume,
             Err(e) => tracing::warn!("Ignoring VOXTYPE_MEETING_ANNOUNCEMENT_VOLUME: {}", e),
         }

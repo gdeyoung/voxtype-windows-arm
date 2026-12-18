@@ -29,12 +29,13 @@ impl LanguageMenu {
                 menu.choices = crate::config::COHERE_LANGUAGES
                     .iter()
                     .map(|&code| {
-                        (
-                            code,
-                            whisper_rs::get_lang_id(code)
-                                .and_then(whisper_rs::get_lang_str_full)
-                                .unwrap_or(code),
-                        )
+                        #[cfg(feature = "whisper-local")]
+                        let label = whisper_rs::get_lang_id(code)
+                            .and_then(whisper_rs::get_lang_str_full)
+                            .unwrap_or(code);
+                        #[cfg(not(feature = "whisper-local"))]
+                        let label = code;
+                        (code, label)
                     })
                     .collect();
                 menu.explanation =
@@ -43,6 +44,8 @@ impl LanguageMenu {
             TranscriptionEngine::Whisper
                 if config.whisper.effective_mode() == WhisperMode::Local =>
             {
+                #[cfg(feature = "whisper-local")]
+                {
                 let name = basename.strip_prefix("ggml-").unwrap_or(basename);
                 let name = name.strip_suffix(".bin").unwrap_or(name);
                 if let Some(english_only) = crate::setup::model::whisper_model_english_only(name) {
@@ -65,6 +68,12 @@ impl LanguageMenu {
                         menu.current = config.whisper.language.as_vec().join(",");
                         menu.explanation = "Multilingual Whisper; applies to next dictation".into();
                     }
+                }
+                }
+                #[cfg(not(feature = "whisper-local"))]
+                {
+                    menu.explanation =
+                        "In-process whisper not compiled in; language is set in config".into();
                 }
             }
             TranscriptionEngine::Parakeet => {

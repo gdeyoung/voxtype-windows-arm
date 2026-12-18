@@ -25,7 +25,10 @@ pub mod sliding_window;
 pub mod soniox;
 pub mod streaming;
 pub mod subprocess;
+#[cfg(feature = "whisper-local")]
 pub mod whisper;
+#[cfg(not(feature = "whisper-local"))]
+pub mod whisper_compat;
 /// Long-audio windowing shared by the engines with a bounded input length.
 /// Deliberately not feature-gated: see the module docs.
 pub mod window;
@@ -566,8 +569,16 @@ pub fn create_transcriber_with_config_path(
                     config_path,
                 )?))
             } else {
-                tracing::info!("Using local whisper transcription mode");
-                Ok(Box::new(whisper::WhisperTranscriber::new(config)?))
+                #[cfg(feature = "whisper-local")]
+                {
+                    tracing::info!("Using local whisper transcription mode");
+                    Ok(Box::new(whisper::WhisperTranscriber::new(config)?))
+                }
+                #[cfg(not(feature = "whisper-local"))]
+                Err(TranscribeError::InitFailed(
+                    "Local in-process whisper is not compiled in; use mode = \"cli\" with the prebuilt whisper-cli"
+                        .to_string(),
+                ))
             }
         }
         WhisperMode::Remote => {

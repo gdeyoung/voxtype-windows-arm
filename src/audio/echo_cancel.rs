@@ -16,6 +16,7 @@
 //! stops the canceller. A canceller left over anyway (its shell killed on
 //! its own) is found by its config path and stopped at the next start.
 
+#[cfg(unix)]
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -619,6 +620,13 @@ impl EchoCanceller {
         target: Option<&str>,
         reference: Option<&str>,
     ) -> Result<Self, String> {
+        #[cfg(not(unix))]
+        {
+            let _ = (tools, runtime_dir, target, reference);
+            return Err("acoustic echo cancellation is not available on this platform".to_string());
+        }
+        #[cfg(unix)]
+        {
         std::fs::create_dir_all(runtime_dir).map_err(|e| e.to_string())?;
         let conf = runtime_dir.join(CONF_FILE);
         let stale = stop_stale(&conf);
@@ -643,7 +651,8 @@ impl EchoCanceller {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(log);
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        #[cfg(unix)]
+                std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("cannot run pipewire: {e}"))?;
@@ -682,6 +691,7 @@ impl EchoCanceller {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
+        }
     }
 
     /// The source to record the meeting mic from.
@@ -697,10 +707,13 @@ impl EchoCanceller {
                 std::thread::sleep(Duration::from_millis(20));
             }
             if matches!(self.child.try_wait(), Ok(None)) {
+                #[cfg(unix)]
                 let _ = nix::sys::signal::killpg(
                     nix::unistd::Pid::from_raw(self.child.id() as i32),
                     nix::sys::signal::Signal::SIGKILL,
                 );
+                #[cfg(not(unix))]
+                let _ = self.child.kill();
                 let _ = self.child.wait();
             }
             let _ = std::fs::remove_file(&self.conf);
@@ -743,6 +756,7 @@ fn names(pactl: &Path, kind: &str) -> Vec<String> {
 
 /// Stop cancellers still running from `conf`: processes whose command line
 /// is `… -c <conf>`. Returns how many were signalled.
+#[cfg(unix)]
 fn stop_stale(conf: &Path) -> usize {
     let conf = conf.as_os_str().as_encoded_bytes();
     let Ok(entries) = std::fs::read_dir("/proc") else {
@@ -774,6 +788,11 @@ fn stop_stale(conf: &Path) -> usize {
         }
     }
     stopped
+}
+
+#[cfg(not(unix))]
+fn stop_stale(_conf: &Path) -> usize {
+    0
 }
 
 #[cfg(test)]

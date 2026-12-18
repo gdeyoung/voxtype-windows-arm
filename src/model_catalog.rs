@@ -420,12 +420,28 @@ pub(crate) fn override_route_in(
         && resolved.as_ref().is_none_or(|r| r.engine == "whisper")
     {
         if config.whisper.effective_mode() == crate::config::WhisperMode::Local {
+            #[cfg(feature = "whisper-local")]
             if resolved.is_none() && crate::transcribe::whisper::model_filename(name).is_none() {
                 return Err(format!(
                     "Unknown model '{name}'. Run `voxtype info models` to list available models."
                 ));
             }
+            #[cfg(not(feature = "whisper-local"))]
+            if resolved.is_none() && crate::transcribe::whisper_compat::model_filename(name).is_none() {
+                return Err(format!(
+                    "Unknown model '{name}'. Run `voxtype info models` to list available models."
+                ));
+            }
+            #[cfg(feature = "whisper-local")]
             crate::transcribe::whisper::resolve_model_path_in(models_dir, name).map_err(|e| {
+                if model::is_valid_model(name) {
+                    format!("{e}\nRun: voxtype setup --download --model {name}")
+                } else {
+                    format!("{e}\nCheck the model file path or run `voxtype info models` to list available models.")
+                }
+            })?;
+            #[cfg(not(feature = "whisper-local"))]
+            crate::transcribe::whisper_compat::resolve_model_path_in(models_dir, name).map_err(|e| {
                 if model::is_valid_model(name) {
                     format!("{e}\nRun: voxtype setup --download --model {name}")
                 } else {

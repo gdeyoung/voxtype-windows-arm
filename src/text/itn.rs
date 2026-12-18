@@ -266,6 +266,7 @@ fn fix_time_separator(text: &str) -> String {
 }
 
 /// Apply inverse text normalization, conservatively.
+#[cfg(not(target_os = "windows"))]
 pub fn apply(text: &str) -> String {
     let opts = text_processing_rs::NormalizeOptions {
         concat_compound_numbers: false,
@@ -290,6 +291,12 @@ pub fn apply(text: &str) -> String {
         out.push_str(&reconcile(sentence, &converted));
     }
     out
+}
+#[cfg(target_os = "windows")]
+pub fn apply(text: &str) -> String {
+    // ITN is unavailable on Windows (text-processing-rs is gated off due to
+    // a cargo feature-resolver panic). Return the text unchanged.
+    text.to_string()
 }
 
 /// Accept the converter's rewrites one at a time, keeping the original words

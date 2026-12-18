@@ -6,10 +6,11 @@
 //!
 //! The whisper-cli binary must be installed separately or built from whisper.cpp.
 
-use super::whisper::{timed_segments, RawSegment};
 use super::{TimedSegment, Transcriber};
 use crate::config::{Config, WhisperConfig};
 use crate::error::TranscribeError;
+#[cfg(unix)]
+use num_cpus;
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -70,22 +71,26 @@ impl WhisperCliOutput {
     /// them: trimmed, clamped to the clip, wordless ones dropped.
     fn timed(&self, duration_secs: f32) -> Vec<TimedSegment> {
         let whole_clip = (duration_secs * 100.0).round() as i64;
-        let raw: Vec<RawSegment> = self
-            .transcription
+        self.transcription
             .iter()
-            .map(|s| {
+            .filter_map(|s| {
+                let text = s.text.trim();
+                if !text.chars().any(|c| c.is_alphanumeric()) {
+                    return None;
+                }
                 let (from, to) = s
                     .offsets
                     .as_ref()
                     .map_or((0, whole_clip * 10), |o| (o.from, o.to));
-                RawSegment {
-                    start_cs: from / 10,
-                    end_cs: (to.max(0) + 9) / 10,
-                    text: s.text.clone(),
-                }
+                let start = (from.max(0) as f32 / 100.0).min(duration_secs);
+                let end = (to.max(0) as f32 / 100.0).clamp(start, duration_secs);
+                Some(TimedSegment {
+                    text: text.to_string(),
+                    start_secs: start,
+                    end_secs: end,
+                })
             })
-            .collect();
-        timed_segments(&raw, duration_secs)
+            .collect()
     }
 }
 
@@ -111,7 +116,16 @@ impl CliTranscriber {
 
         // threads = 0 or None means auto-detect, use a sensible default
         let threads = match config.threads {
-            Some(0) | None => num_cpus::get().min(4),
+            Some(0) | None => {
+                #[cfg(unix)]
+                {
+                    num_cpus::get().min(4)
+                }
+                #[cfg(not(unix))]
+                {
+                    4
+                }
+            }
             Some(n) => n,
         };
 

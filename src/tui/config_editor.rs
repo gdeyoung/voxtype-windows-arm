@@ -449,6 +449,7 @@ impl ConfigEditor {
         // still works then. History stays safe because the recorder needs
         // this same lock to start or write a dictation, and records nothing
         // without it.
+        #[cfg(not(target_os = "windows"))]
         let history_privacy = match crate::history::store::privacy_lock(&self.path) {
             Ok(lock) => Some(lock),
             Err(error) => {
@@ -460,6 +461,8 @@ impl ConfigEditor {
                 None
             }
         };
+        #[cfg(target_os = "windows")]
+        let history_privacy: Option<()> = None;
         self.rebase_onto_disk()?;
         let serialized = self.document.to_string();
 
@@ -496,6 +499,7 @@ impl ConfigEditor {
                 (!old.paused && next.history.paused) || (old.enabled && !next.history.enabled)
             });
         if invalidates_history && history_privacy.is_some() {
+            #[cfg(not(target_os = "windows"))]
             crate::history::store::advance_privacy_generation(&self.path).map_err(|source| {
                 EditorError::Write {
                     path: self.path.clone(),

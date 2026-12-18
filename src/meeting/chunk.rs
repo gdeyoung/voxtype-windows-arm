@@ -790,7 +790,10 @@ mod tests {
             language: crate::config::LanguageConfig::Single("en".into()),
             ..Default::default()
         };
-        let whisper = crate::transcribe::whisper::WhisperTranscriber::new(&config).unwrap();
+        #[cfg(feature = "whisper-local")]
+    let whisper = crate::transcribe::whisper::WhisperTranscriber::new(&config).unwrap();
+    #[cfg(not(feature = "whisper-local"))]
+    let whisper = crate::transcribe::whisper_compat::WhisperTranscriber::new(&config).unwrap();
         let mut processor = ChunkProcessor::new(ChunkConfig::default(), Arc::new(whisper));
         let mut buffer = processor.new_buffer(0, AudioSource::Loopback, 0);
         buffer.add_samples(&audio);

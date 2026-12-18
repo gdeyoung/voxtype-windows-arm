@@ -1276,7 +1276,10 @@ pub async fn run_setup(
         // config default is taken as-is, since it may be a path to a .bin.
         let model_name: &str = model_override.unwrap_or(&config.whisper.model);
 
+        #[cfg(feature = "whisper-local")]
         let model_filename = crate::transcribe::whisper::get_model_filename(model_name);
+        #[cfg(not(feature = "whisper-local"))]
+        let model_filename = crate::transcribe::whisper_compat::get_model_filename(model_name);
         let model_path = models_dir.join(&model_filename);
 
         // Existence isn't enough: a file left by an interrupted download from

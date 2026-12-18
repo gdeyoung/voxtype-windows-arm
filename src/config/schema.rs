@@ -332,7 +332,10 @@ const DIARIZATION_BACKEND_CHOICES: &[&str] = &["simple", "ml", "hybrid"];
 const SUMMARY_BACKEND_CHOICES: &[&str] =
     &["agent", "local", "remote", "disabled", "omarchy", "openai"];
 const POST_PROCESS_BACKEND_CHOICES: &[&str] = &["command", "omarchy", "openai"];
+#[cfg(not(target_os = "windows"))]
 const ASSISTANT_AGENT_CHOICES: &[&str] = crate::meeting::assistant::SUPPORTED_AGENTS;
+#[cfg(target_os = "windows")]
+const ASSISTANT_AGENT_CHOICES: &[&str] = &[];
 
 pub const CONFIG_KEYS: &[KeySpec] = &[
     // -- Engine -------------------------------------------------------------
@@ -1514,7 +1517,7 @@ pub const CONFIG_KEYS: &[KeySpec] = &[
         "meeting.status_notifications",
         "meeting",
         "status_notifications",
-        closed(crate::meeting::status_notice::STATUS_MODES),
+        closed(crate::meeting_compat::STATUS_MODES),
         "Meeting",
         "Meeting status notifications",
         "Started, paused, resumed and ended notifications. auto skips them while a meeting view is on screen. Errors always notify.",
@@ -2420,7 +2423,7 @@ pub const CONFIG_KEYS: &[KeySpec] = &[
         "meeting.view",
         "meeting",
         "view",
-        closed(crate::meeting::view::frontend::VIEW_CHOICES),
+        closed(crate::meeting_compat::VIEW_CHOICES),
         "Meeting",
         "Meeting view",
         "Which meeting view opens: auto uses Quickshell, then the GTK4 window; terminal runs `meeting watch` and is never automatic.",
@@ -2484,7 +2487,7 @@ pub const CONFIG_KEYS: &[KeySpec] = &[
         "meeting.announcement_voice",
         "meeting",
         "announcement_voice",
-        closed(crate::meeting::announce::VOICES),
+        closed(crate::meeting_compat::VOICES),
         "Meeting",
         "Announcement voice",
         "kokoro is built in and MIT. jessica is an ElevenLabs voice downloaded once on first use, under its own terms: not MIT, redistributable unmodified, no AI training. An announcement audio file overrides both.",
@@ -3872,11 +3875,7 @@ pub fn schema_json(cfg: &Config, path: &Path, editor: &ConfigEditor) -> Json {
         "engine": cfg.engine.name(),
         "keys": keys,
         // Values set through a command and never stored in config.toml.
-        "secrets": [crate::meeting::calendar::source::schema_entry(
-            &crate::meeting::calendar::source::Store::new(
-                crate::meeting::calendar::source::Store::default_dir(),
-            ),
-        )],
+        "secrets": crate::meeting_compat::calendar_schema_entry(),
         "replacements": Json::Object(replacements),
         "profiles": profiles,
     })

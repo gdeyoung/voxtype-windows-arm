@@ -4,7 +4,10 @@ use super::manifest::{ExpectedFile, MirroredFile, ModelArtifact};
 use super::progress::{self, FileProgress};
 use super::{print_failure, print_info, print_success, print_warning};
 use crate::config::{Config, OpenVinoConfig, TranscriptionEngine};
+#[cfg(feature = "whisper-local")]
 use crate::transcribe::whisper::get_model_filename;
+#[cfg(not(feature = "whisper-local"))]
+use crate::transcribe::whisper_compat::get_model_filename;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::Command;

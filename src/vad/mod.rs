@@ -8,6 +8,7 @@
 //! - **Whisper VAD**: Silero model via whisper-rs, more accurate, requires model download
 
 mod energy;
+#[cfg(feature = "whisper-local")]
 mod whisper_vad;
 
 use crate::config::{Config, TranscriptionEngine, VadBackend};
@@ -15,6 +16,7 @@ use crate::error::VadError;
 use std::path::{Path, PathBuf};
 
 pub use energy::EnergyVad;
+#[cfg(feature = "whisper-local")]
 pub use whisper_vad::WhisperVad;
 
 /// Result of voice activity detection
@@ -112,12 +114,22 @@ fn energy_vad(config: &crate::config::VadConfig) -> VadInit {
     }
 }
 
+#[cfg(feature = "whisper-local")]
 fn create_whisper_vad(
     config: &crate::config::VadConfig,
 ) -> Result<Box<dyn VoiceActivityDetector>, VadError> {
     let model_path = resolve_whisper_vad_model_path(config)?;
     tracing::info!("Using Whisper VAD backend with model {:?}", model_path);
     Ok(Box::new(WhisperVad::new(&model_path, config)?))
+}
+
+#[cfg(not(feature = "whisper-local"))]
+fn create_whisper_vad(
+    _config: &crate::config::VadConfig,
+) -> Result<Box<dyn VoiceActivityDetector>, VadError> {
+    Err(VadError::ModelNotFound(
+        "whisper-local feature is not enabled in this build".to_string(),
+    ))
 }
 
 /// Notification title and body for a VAD that was enabled but could not

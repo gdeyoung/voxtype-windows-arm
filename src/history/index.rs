@@ -21,6 +21,7 @@
 //! when no day fingerprints changed.
 
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -152,12 +153,19 @@ impl HistoryIndex {
         if let Some(parent) = path.parent() {
             super::store::ensure_private_dir(parent)?;
         }
+        #[cfg(unix)]
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+            .open(path)?;
+        #[cfg(not(unix))]
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
             .open(path)?;
         if !file.metadata()?.is_file() {
             return Err(std::io::Error::new(
@@ -166,6 +174,7 @@ impl HistoryIndex {
             )
             .into());
         }
+        #[cfg(unix)]
         file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         // SQLite's NOFOLLOW refuses a link anywhere in the path, root's own
         // included (macOS's /var). The directories were vetted above, so

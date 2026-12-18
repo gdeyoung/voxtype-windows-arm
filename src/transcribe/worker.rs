@@ -114,7 +114,7 @@ pub fn run_worker(config: &WhisperConfig) -> anyhow::Result<()> {
     eprintln!("[worker] Loading model: {}", config.model);
     let load_start = std::time::Instant::now();
 
-    let transcriber = match super::whisper::WhisperTranscriber::new(config) {
+    let transcriber = match super::cli::CliTranscriber::new(config) {
         Ok(t) => t,
         Err(e) => {
             // Write error and exit - parent will see no READY signal

@@ -231,7 +231,7 @@ fn default_announcement_voice() -> String {
 }
 
 fn default_announcement_volume() -> f32 {
-    crate::meeting::announce::DEFAULT_VOLUME
+    crate::meeting_compat::DEFAULT_VOLUME
 }
 
 fn default_echo_fuzzy_max_words() -> u32 {
@@ -807,13 +807,13 @@ mod tests {
     #[test]
     fn test_echo_guard_defaults_on_for_old_configs_and_can_be_set() {
         let config: Config = toml::from_str("[meeting.audio]\necho_cancel = \"auto\"\n").unwrap();
-        let rules = crate::meeting::echo::EchoRules::from(&config.meeting.audio);
-        assert_eq!(rules, crate::meeting::echo::EchoRules::default());
+        let rules = crate::meeting_compat::EchoRules::from(&config.meeting.audio);
+        assert_eq!(rules, crate::meeting_compat::EchoRules::default());
 
         let config: Config =
             toml::from_str("[meeting.audio]\necho_guard = false\necho_fuzzy_max_words = 40\n")
                 .unwrap();
-        let rules = crate::meeting::echo::EchoRules::from(&config.meeting.audio);
+        let rules = crate::meeting_compat::EchoRules::from(&config.meeting.audio);
         assert!(!rules.guard);
         // The development name still reads.
         let config: Config = toml::from_str("[meeting.audio]\necho_fuzzy = false\n").unwrap();

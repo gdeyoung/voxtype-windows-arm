@@ -13,6 +13,7 @@
 use serde::Serialize;
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -236,14 +237,27 @@ pub fn install_active_binary(
         })?;
         f.write_all(wrapper.as_bytes())?;
         f.sync_all()?;
-        let mut perms = fs::metadata(active_bin)?.permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(active_bin, perms)?;
+        #[cfg(unix)]
+        {
+            let mut perms = fs::metadata(active_bin)?.permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(active_bin, perms)?;
+        }
     } else {
+        #[cfg(unix)]
         symlink(binary_path, active_bin).map_err(|e| {
             anyhow::anyhow!(
                 "Failed to create symlink (need sudo?): {}\n\
                  Try: sudo voxtype {}",
+                e,
+                retry_hint
+            )
+        })?;
+        #[cfg(not(unix))]
+        fs::copy(binary_path, active_bin).map_err(|e| {
+            anyhow::anyhow!(
+                "Failed to copy binary: {}\n\
+                 Try: voxtype {}",
                 e,
                 retry_hint
             )

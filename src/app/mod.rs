@@ -23,14 +23,20 @@ mod config_set;
 mod config_show;
 mod dispatch;
 pub(crate) mod exit;
+#[cfg(not(target_os = "windows"))]
 mod history;
 mod info;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(not(target_os = "windows"))]
 mod meeting;
+#[cfg(not(target_os = "windows"))]
 mod meeting_assistant;
+#[cfg(not(target_os = "windows"))]
 mod meeting_recover;
+#[cfg(not(target_os = "windows"))]
 mod meeting_soundcheck;
+#[cfg(not(target_os = "windows"))]
 mod meeting_watch;
 mod migrate;
 mod overrides;

@@ -15,6 +15,7 @@ pub mod levels;
 pub mod media;
 pub mod resampler;
 
+#[cfg(not(target_os = "windows"))]
 pub use dual_capture::{AudioSourceType, DualCapture, DualSamples, SourcedSample};
 
 use crate::config::AudioConfig;

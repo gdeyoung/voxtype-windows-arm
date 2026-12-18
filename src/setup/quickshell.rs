@@ -33,6 +33,7 @@
 
 use std::env;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs as unix_fs;
 use std::path::{Path, PathBuf};
 
@@ -404,6 +405,7 @@ pub fn install_bridge_symlink(
         }
     }
 
+    #[cfg(unix)]
     unix_fs::symlink(source, target).map_err(|e| {
         VoxtypeError::Config(format!(
             "Failed to symlink {} -> {}: {}",
@@ -412,6 +414,17 @@ pub fn install_bridge_symlink(
             e
         ))
     })?;
+    #[cfg(not(unix))]
+    {
+        fs::copy(source, target).map_err(|e| {
+            VoxtypeError::Config(format!(
+                "Failed to copy {} -> {}: {}",
+                target.display(),
+                source.display(),
+                e
+            ))
+        })?;
+    }
     Ok(BridgeInstallOutcome::Linked)
 }
 

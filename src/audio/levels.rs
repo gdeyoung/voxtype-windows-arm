@@ -58,6 +58,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
@@ -123,14 +124,15 @@ impl AudioFrame {
     }
 }
 
+/// Per-subscriber bounded queue. 30 frames = 300 ms at 100 Hz; if a client
+/// can't keep up over that window, drop it.
+#[cfg(unix)]
+const SUBSCRIBER_QUEUE_DEPTH: usize = 30;
+
 /// Default path for the audio-frames socket.
 pub fn default_socket_path() -> PathBuf {
     Config::runtime_dir().join("audio.sock")
 }
-
-/// Per-subscriber bounded queue. 30 frames = 300 ms at 100 Hz; if a client
-/// can't keep up over that window, drop it.
-const SUBSCRIBER_QUEUE_DEPTH: usize = 30;
 
 /// Hub for distributing audio frames to subscribers.
 ///
@@ -141,6 +143,7 @@ const SUBSCRIBER_QUEUE_DEPTH: usize = 30;
 /// If the internal accept or broadcast task ever exits unexpectedly, the
 /// hub's watchdog respawns both, rebinding the socket. See the module
 /// doc comment and issue #391 for the rationale.
+#[cfg(unix)]
 #[derive(Clone)]
 pub struct LevelHub {
     inner: Arc<HubInner>,
@@ -151,6 +154,7 @@ pub struct LevelHub {
 /// This is the mutable state of the hub. Replaced wholesale by a respawn.
 /// Wrapped in an `Arc` so `FrameSink` can hold a cheap snapshot reference
 /// without copying the channel internals.
+#[cfg(unix)]
 struct HubState {
     /// Bounded mpsc channel: recording-session producers send frames here,
     /// the broadcaster task drains it and fans out to clients.
@@ -159,6 +163,7 @@ struct HubState {
     subscriber_count: Mutex<usize>,
 }
 
+#[cfg(unix)]
 struct HubInner {
     /// Live state; replaced atomically by the watchdog on respawn.
     state: RwLock<Arc<HubState>>,
@@ -166,6 +171,7 @@ struct HubInner {
     socket_path: PathBuf,
 }
 
+#[cfg(unix)]
 impl HubInner {
     fn current(&self) -> Arc<HubState> {
         // Panic-on-poison is fine here: a poisoned lock means a writer
@@ -180,6 +186,7 @@ impl HubInner {
     }
 }
 
+#[cfg(unix)]
 impl LevelHub {
     /// Bind a Unix socket and start the broadcaster task.
     ///
@@ -230,6 +237,7 @@ impl LevelHub {
 /// fresh `HubState` plus both `JoinHandle`s so the watchdog can supervise
 /// them. Called once from [`LevelHub::start`] and again from the
 /// watchdog's respawn path after a task exit.
+#[cfg(unix)]
 fn bind_and_spawn(
     socket_path: &std::path::Path,
 ) -> io::Result<(Arc<HubState>, JoinHandle<()>, JoinHandle<()>)> {
@@ -269,6 +277,7 @@ fn bind_and_spawn(
 /// Awaits both internal task handles via `select!`. The first one to
 /// resolve triggers a loud ERROR log and a respawn of the entire hub.
 /// After respawn, the watchdog loops back to supervise the new handles.
+#[cfg(unix)]
 fn spawn_watchdog(
     inner: Arc<HubInner>,
     mut accept_handle: JoinHandle<()>,
@@ -337,10 +346,12 @@ fn spawn_watchdog(
 /// respawn of the hub is transparent: the next `publish` call picks up
 /// the new channel automatically.
 #[derive(Clone)]
+#[cfg(unix)]
 pub struct FrameSink {
     inner: Arc<HubInner>,
 }
 
+#[cfg(unix)]
 impl FrameSink {
     /// Try to publish a frame. Drops the frame if the broadcaster is
     /// backed up. Never blocks and never allocates.
@@ -356,11 +367,13 @@ impl FrameSink {
 }
 
 /// One subscriber's per-connection mailbox.
+#[cfg(unix)]
 struct SubscriberSlot {
     /// Sender feeding the per-client writer task.
     tx: mpsc::Sender<AudioFrame>,
 }
 
+#[cfg(unix)]
 async fn run_accept_loop(
     listener: UnixListener,
     sub_tx: mpsc::UnboundedSender<SubscriberSlot>,
@@ -413,6 +426,7 @@ async fn run_accept_loop(
     }
 }
 
+#[cfg(unix)]
 async fn run_subscriber_writer(mut stream: UnixStream, mut rx: mpsc::Receiver<AudioFrame>) {
     while let Some(frame) = rx.recv().await {
         let bytes = frame.to_bytes();
@@ -424,6 +438,7 @@ async fn run_subscriber_writer(mut stream: UnixStream, mut rx: mpsc::Receiver<Au
     let _ = stream.shutdown().await;
 }
 
+#[cfg(unix)]
 async fn run_broadcast_loop(
     mut frame_rx: mpsc::Receiver<AudioFrame>,
     mut new_subs: mpsc::UnboundedReceiver<SubscriberSlot>,
@@ -466,6 +481,48 @@ async fn run_broadcast_loop(
             }
         }
     }
+}
+
+// Non-unix stubs: the Unix socket hub is unavailable, so FrameSink is a
+// no-op and LevelHub::start returns an error. The LevelBucketer,
+// SpeechTracker, and spawn_* functions still work because they operate
+// on mpsc channels, not sockets.
+#[cfg(not(unix))]
+#[derive(Clone)]
+pub struct FrameSink {
+    _private: (),
+}
+
+#[cfg(not(unix))]
+impl FrameSink {
+    #[inline]
+    pub fn publish(&self, _frame: AudioFrame) {}
+}
+
+#[cfg(not(unix))]
+#[derive(Clone)]
+pub struct LevelHub {
+    _private: (),
+}
+
+#[cfg(not(unix))]
+impl LevelHub {
+    pub async fn start(_socket_path: PathBuf) -> io::Result<Self> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "audio level hub requires a Unix socket",
+        ))
+    }
+
+    pub fn frame_sink(&self) -> FrameSink {
+        FrameSink { _private: () }
+    }
+
+    pub fn socket_path(&self) -> &std::path::Path {
+        std::path::Path::new("")
+    }
+
+    pub fn cleanup(&self) {}
 }
 
 /// Bucketing helper: groups f32 samples into fixed-size 10 ms windows and
@@ -860,6 +917,7 @@ mod tests {
     }
 
     /// Smoke: starting the hub binds the socket and a client can connect.
+    #[cfg(unix)]
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn hub_start_accepts_a_connection() {
@@ -898,6 +956,7 @@ mod tests {
 
     /// Inject a panic in the accept loop and verify the watchdog rebinds
     /// the socket so that a fresh client can connect afterwards.
+    #[cfg(unix)]
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn watchdog_respawns_after_accept_panic() {
@@ -976,6 +1035,7 @@ mod tests {
 
     /// FrameSink should keep working after a respawn without being
     /// recreated.
+    #[cfg(unix)]
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn frame_sink_survives_respawn() {

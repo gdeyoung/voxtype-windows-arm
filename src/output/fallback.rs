@@ -471,10 +471,16 @@ fn keep_undelivered(
 /// `keep` files. Stamps sort chronologically, so name order is age order.
 fn save_undelivered(dir: &Path, stamp: &str, text: &str, keep: usize) -> std::io::Result<PathBuf> {
     use std::io::Write;
+    #[cfg(unix)]
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    #[cfg(unix)]
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
+        .create(dir)?;
+    #[cfg(not(unix))]
+    std::fs::DirBuilder::new()
+        .recursive(true)
         .create(dir)?;
 
     // Two failures within the same millisecond must not overwrite each other.
@@ -485,11 +491,14 @@ fn save_undelivered(dir: &Path, stamp: &str, text: &str, keep: usize) -> std::io
         path = dir.join(format!("{stamp}_{n}.txt"));
         n += 1;
     }
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)?;
+    let mut file = {
+        let opts = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true);
+        #[cfg(unix)]
+        let opts = opts.mode(0o600);
+        opts.open(&path)?
+    };
     file.write_all(text.as_bytes())?;
     file.write_all(b"\n")?;
 
@@ -515,7 +524,7 @@ pub(super) async fn run_chain(
     chain: &[Box<dyn TextOutput>],
     text: &str,
     skip_keystroke_methods: bool,
-    history_context: Option<&crate::history::recorder::DeliveryContext>,
+    history_context: Option<&crate::meeting_compat::DeliveryContext>,
 ) -> (OutputReport, Result<Delivered, OutputError>) {
     let mut report = OutputReport {
         modifier_skip: skip_keystroke_methods,

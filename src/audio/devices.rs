@@ -159,10 +159,15 @@ pub fn input_devices() -> Result<Vec<InputDevice>, AudioError> {
 
 /// RAII guard that redirects fd 2 (stderr) to /dev/null on construction and
 /// restores the original fd on drop.
+#[cfg(unix)]
 struct SilencedStderr {
     saved_fd: Option<libc::c_int>,
 }
 
+#[cfg(not(unix))]
+struct SilencedStderr;
+
+#[cfg(unix)]
 impl SilencedStderr {
     fn install() -> Self {
         let null_fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY) };
@@ -182,6 +187,14 @@ impl SilencedStderr {
     }
 }
 
+#[cfg(not(unix))]
+impl SilencedStderr {
+    fn install() -> Self {
+        Self
+    }
+}
+
+#[cfg(unix)]
 impl Drop for SilencedStderr {
     fn drop(&mut self) {
         if let Some(saved) = self.saved_fd.take() {

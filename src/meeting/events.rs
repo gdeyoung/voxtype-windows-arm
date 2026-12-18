@@ -58,6 +58,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use tokio::io::AsyncWriteExt;
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -70,6 +71,7 @@ pub fn default_socket_path() -> PathBuf {
 /// Per-subscriber bounded queue. Events are low-rate (about one per
 /// `chunk_duration_secs`, default 30s); 64 gives ample headroom before a
 /// genuinely stuck consumer gets disconnected.
+#[cfg(unix)]
 const SUBSCRIBER_QUEUE_DEPTH: usize = 64;
 
 /// Diarization info surfaced in the `hello` snapshot.
@@ -301,14 +303,17 @@ impl WireEvent {
 /// both and rebinds the socket. See that module's doc comment and issue
 /// #391 for the rationale; it isn't repeated here.
 #[derive(Clone)]
+#[cfg(unix)]
 pub struct MeetingEventHub {
     inner: Arc<HubInner>,
 }
 
+#[cfg(unix)]
 struct HubState {
     broadcast_tx: mpsc::Sender<String>,
 }
 
+#[cfg(unix)]
 struct HubInner {
     state: RwLock<Arc<HubState>>,
     socket_path: PathBuf,
@@ -334,6 +339,7 @@ struct Greeting {
     recoverable: String,
 }
 
+#[cfg(unix)]
 impl HubInner {
     fn set_greeting(&self, change: impl FnOnce(&mut Greeting)) {
         let mut greeting = self.greeting.lock().expect("meeting hub greeting lock");
@@ -343,6 +349,7 @@ impl HubInner {
     }
 }
 
+#[cfg(unix)]
 impl HubInner {
     fn current(&self) -> Arc<HubState> {
         self.state.read().expect("meeting hub state lock").clone()
@@ -354,6 +361,7 @@ impl HubInner {
     }
 }
 
+#[cfg(unix)]
 impl MeetingEventHub {
     /// Bind a Unix socket and start the broadcaster task. The initial
     /// `hello` snapshot is the idle state; call [`MeetingEventHub::update_snapshot`]
@@ -627,6 +635,7 @@ impl MeetingEventHub {
 /// fresh `HubState` plus both `JoinHandle`s so the watchdog can supervise
 /// them. Called once from [`MeetingEventHub::start`] and again from the
 /// watchdog's respawn path after a task exit.
+#[cfg(unix)]
 fn bind_and_spawn(
     socket_path: &std::path::Path,
     hello: Arc<RwLock<String>>,
@@ -660,6 +669,7 @@ fn bind_and_spawn(
 /// resolve triggers a loud ERROR log and a respawn of the entire hub. See
 /// `audio::levels::spawn_watchdog` for the full rationale (issue #391) —
 /// this is the same pattern applied to the meeting socket.
+#[cfg(unix)]
 fn spawn_watchdog(
     inner: Arc<HubInner>,
     mut accept_handle: JoinHandle<()>,
@@ -719,10 +729,12 @@ fn spawn_watchdog(
 }
 
 /// One subscriber's per-connection mailbox.
+#[cfg(unix)]
 struct SubscriberSlot {
     tx: mpsc::Sender<String>,
 }
 
+#[cfg(unix)]
 async fn run_accept_loop(
     listener: UnixListener,
     sub_tx: mpsc::UnboundedSender<SubscriberSlot>,
@@ -760,6 +772,7 @@ async fn run_accept_loop(
     }
 }
 
+#[cfg(unix)]
 async fn run_subscriber_writer(
     mut stream: UnixStream,
     hello_line: String,
@@ -778,6 +791,7 @@ async fn run_subscriber_writer(
     let _ = stream.shutdown().await;
 }
 
+#[cfg(unix)]
 async fn run_broadcast_loop(
     mut line_rx: mpsc::Receiver<String>,
     mut new_subs: mpsc::UnboundedReceiver<SubscriberSlot>,
@@ -814,7 +828,78 @@ async fn run_broadcast_loop(
     }
 }
 
+// Non-unix stub: the Unix socket hub is unavailable, so MeetingEventHub
+// is a no-op. The daemon gates its use behind #[cfg(not(target_os =
+// "windows"))] so this stub is only needed for non-Windows non-unix
+// targets (which don't exist in practice, but keep the type available).
+#[cfg(not(unix))]
+#[derive(Clone)]
+pub struct MeetingEventHub {
+    _private: (),
+}
+
+#[cfg(not(unix))]
+impl MeetingEventHub {
+    pub async fn start(_socket_path: PathBuf) -> io::Result<Self> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "meeting event hub requires a Unix socket",
+        ))
+    }
+
+    pub fn socket_path(&self) -> &std::path::Path {
+        std::path::Path::new("")
+    }
+
+    pub fn cleanup(&self) {}
+
+    pub fn update_snapshot(&self, _state: &MeetingHudState) {}
+
+    pub fn publish_recoverable(&self, _meetings: &[crate::meeting::recover::RecoverableMeeting]) {}
+
+    pub fn publish_segments(&self, _chunk_id: u32, _segments: &[TranscriptSegment]) {}
+
+    pub fn publish_speaker_renamed(&self, _from: &str, _to: &str) {}
+
+    pub fn publish_segment_updated(&self, _segment: &TranscriptSegment) {}
+
+    pub fn publish_segment_deleted(&self, _meeting_id: &str, _segment_id: u32) {}
+
+    pub fn publish_notes_updated(&self, _notes: &crate::meeting::notes::MeetingNotes) {}
+
+    pub fn publish_title_changed(&self, _meeting_id: &str, _title: &str) {}
+
+    pub fn publish_summary_updated(&self, _meeting_id: &str) {}
+
+    pub fn publish_announcement(
+        &self,
+        _meeting_id: Option<&str>,
+        _status: &crate::meeting::announce::Status,
+    ) {}
+
+    pub fn publish_status(&self, _status: &str) {}
+
+    pub fn publish_import_progress(&self, _progress: &crate::meeting::import::Progress) {}
+
+    pub fn publish_playback(&self, _playback: &crate::meeting::playback::PlaybackStatus) {}
+
+    pub fn publish_levels(&self, _levels: crate::meeting::levels::Levels) {}
+
+    pub fn publish_soundcheck(&self, _event: crate::meeting::soundcheck::SoundcheckEvent) {}
+
+    pub fn has_subscribers(&self) -> bool {
+        false
+    }
+
+    pub fn publish_error(&self, _message: &str) {}
+
+    pub fn publish_track_notice(&self, _tracks: &[crate::meeting::silent_track::SilentTrack]) {}
+
+    pub fn publish_summary_event(&self, _event: crate::meeting::assistant::summarize::SummaryEvent) {}
+}
+
 #[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

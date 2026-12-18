@@ -162,6 +162,8 @@ fn pick_best_backend(
 /// fails. Used by detect_best_parakeet_backend to pick between voxtype-onnx-cuda-12
 /// and voxtype-onnx-cuda-13 based on what the host can actually run.
 pub fn detect_cuda_runtime_major() -> Option<i32> {
+    #[cfg(unix)]
+    {
     use std::ffi::CString;
     let candidates = ["libcudart.so", "libcudart.so.13", "libcudart.so.12"];
     let handle = candidates.iter().find_map(|name| {
@@ -191,6 +193,11 @@ pub fn detect_cuda_runtime_major() -> Option<i32> {
         return None;
     }
     Some(version / 1000)
+    }
+    #[cfg(not(unix))]
+    {
+    None
+    }
 }
 
 /// How to install cuDNN, which ONNX Runtime's CUDA execution provider links
@@ -204,6 +211,8 @@ pub const CUDNN_INSTALL_HINT: &str = "Install cuDNN 9:\n  \
 /// will load it: through the normal library search path, or from the
 /// directory of the running binary, where the provider libraries live.
 pub fn cudnn_available() -> bool {
+    #[cfg(unix)]
+    {
     use std::ffi::CString;
     let beside_binary = std::env::current_exe()
         .ok()
@@ -224,6 +233,11 @@ pub fn cudnn_available() -> bool {
         unsafe { libc::dlclose(handle) };
         true
     })
+    }
+    #[cfg(not(unix))]
+    {
+    false
+    }
 }
 
 /// Check for cuDNN before registering the CUDA execution provider. Without

@@ -16,6 +16,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -77,30 +78,51 @@ fn day_name(date: NaiveDate, gzipped: bool) -> String {
 
 /// Open a file for writing, created `0600`.
 fn create_private(path: &Path, append: bool) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options
-        .read(true)
-        .mode(FILE_MODE)
-        .create(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
-    if append {
-        options.append(true);
-    } else {
-        options.write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .mode(FILE_MODE)
+            .create(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        if append {
+            options.append(true);
+        } else {
+            options.write(true).truncate(true);
+        }
+        let file = options.open(path)?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "History requires a regular file",
+            ));
+        }
+        // `mode` only applies when the file is created; tighten an older one too.
+        let perms = file.metadata()?.permissions();
+        if perms.mode() & 0o777 != FILE_MODE {
+            file.set_permissions(fs::Permissions::from_mode(FILE_MODE))?;
+        }
+        Ok(file)
     }
-    let file = options.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "History requires a regular file",
-        ));
+    #[cfg(not(unix))]
+    {
+        let mut options = OpenOptions::new();
+        options.read(true).create(true);
+        if append {
+            options.append(true);
+        } else {
+            options.write(true).truncate(true);
+        }
+        let file = options.open(path)?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "History requires a regular file",
+            ));
+        }
+        Ok(file)
     }
-    // `mode` only applies when the file is created; tighten an older one too.
-    let perms = file.metadata()?.permissions();
-    if perms.mode() & 0o777 != FILE_MODE {
-        file.set_permissions(fs::Permissions::from_mode(FILE_MODE))?;
-    }
-    Ok(file)
 }
 
 /// An exclusive advisory lock on the directory, held while writing.
@@ -110,7 +132,6 @@ pub(crate) struct DirLock {
 
 impl DirLock {
     pub(super) fn take(dir: &Path) -> io::Result<Self> {
-        use std::os::fd::AsRawFd;
         let file = create_private(&dir.join(".lock"), true)?;
         #[cfg(test)]
         {
@@ -120,11 +141,15 @@ impl DirLock {
                 let _ = sender.send(());
             }
         }
-        // SAFETY: flock on a file descriptor we own; it is released when the
-        // descriptor is closed, which is when `_file` drops.
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-        if rc != 0 {
-            return Err(io::Error::last_os_error());
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            // SAFETY: flock on a file descriptor we own; it is released when the
+            // descriptor is closed, which is when `_file` drops.
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+            if rc != 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
         Ok(Self { _file: file })
     }
@@ -210,11 +235,18 @@ pub(crate) fn use_data_dir_for(config_path: &Path, data_dir: &Path) {
 /// Call only while holding this config's privacy lock.
 pub(crate) fn privacy_generation(config_path: &Path) -> io::Result<u64> {
     let path = privacy_dir(config_path)?.join("generation");
+    #[cfg(unix)]
     let mut file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(path)
     {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    #[cfg(not(unix))]
+    let mut file = match OpenOptions::new().read(true).open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
         Err(error) => return Err(error),
@@ -240,6 +272,7 @@ pub(crate) fn advance_privacy_generation(config_path: &Path) -> io::Result<()> {
     let mut file = tempfile::Builder::new()
         .prefix(".tmp-generation-")
         .tempfile_in(&dir)?;
+    #[cfg(unix)]
     file.as_file()
         .set_permissions(fs::Permissions::from_mode(FILE_MODE))?;
     file.write_all(&next.to_le_bytes())?;
@@ -271,12 +304,15 @@ pub(super) fn observe_next_lock(dir: &Path) -> std::sync::mpsc::Receiver<()> {
 /// `/tmp` into `/private`, and atomic Fedora links `/home` to `/var/home`, so
 /// a history under those is accepted. Any other link is refused.
 pub(crate) fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
     let absolute = if dir.is_absolute() {
         dir.to_path_buf()
     } else {
         std::env::current_dir()?.join(dir)
     };
+    #[cfg(unix)]
+    {
     let last = absolute.components().count();
     let mut current = PathBuf::new();
     for (index, component) in absolute.components().enumerate() {
@@ -320,6 +356,12 @@ pub(crate) fn ensure_private_dir(dir: &Path) -> io::Result<()> {
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(&absolute)?;
     pinned.set_permissions(fs::Permissions::from_mode(DIR_MODE))
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)?;
+        Ok(())
+    }
 }
 
 impl HistoryStore {
@@ -404,11 +446,14 @@ impl HistoryStore {
 
     /// The raw lines of a day file.
     fn read_lines(file: &DayFile) -> io::Result<Vec<String>> {
-        let raw = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-            .open(&file.path)?;
-        if !raw.metadata()?.is_file() {
+            #[cfg(unix)]
+            let raw = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+                .open(&file.path)?;
+            #[cfg(not(unix))]
+            let raw = OpenOptions::new().read(true).open(&file.path)?;
+            if !raw.metadata()?.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "History requires a regular day file",
@@ -531,6 +576,7 @@ impl HistoryStore {
         let mut temp = tempfile::Builder::new()
             .prefix(TEMP_PREFIX)
             .tempfile_in(&self.dir)?;
+        #[cfg(unix)]
         temp.as_file()
             .set_permissions(fs::Permissions::from_mode(FILE_MODE))?;
         let mut body = String::new();

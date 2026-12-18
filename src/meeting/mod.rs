@@ -35,6 +35,7 @@ pub mod events;
 pub mod export;
 pub mod hook;
 pub mod import;
+#[cfg(not(target_os = "windows"))]
 pub mod levels;
 pub mod manifest;
 pub mod meeting_recorder;

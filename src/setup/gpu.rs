@@ -20,9 +20,21 @@
 use super::binary::{install_active_binary, resolve_active_binary};
 use super::vulkan_check;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
+
+
+/// Cross-platform symlink: creates a symlink on unix, copies on Windows.
+#[cfg(unix)]
+fn cross_platform_link(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(src, dst)
+}
+#[cfg(not(unix))]
+fn cross_platform_link(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::copy(src, dst)
+}
 use std::time::{Duration, Instant};
 
 const VOXTYPE_LIB_DIR: &str = "/usr/lib/voxtype";
@@ -701,6 +713,7 @@ pub fn check_vulkan_runtime() -> bool {
     // runtime not found" on machines where Vulkan worked perfectly well
     // (#430). Guix, and anyone using a non-standard prefix or
     // LD_LIBRARY_PATH, had the same problem.
+    #[cfg(unix)]
     unsafe {
         let name = c"libvulkan.so.1";
         let handle = libc::dlopen(name.as_ptr(), libc::RTLD_LAZY);
@@ -865,10 +878,10 @@ fn enable_simple_mode() -> anyhow::Result<()> {
     }
 
     // Create symlink to vulkan
-    symlink(&vulkan_path, active_bin).map_err(|e| {
+    cross_platform_link(&vulkan_path, active_bin).map_err(|e| {
         // Try to restore on failure
         if native_path.exists() {
-            let _ = symlink(native_path, active_bin);
+            let _ = cross_platform_link(native_path, active_bin);
         } else {
             let _ = fs::rename(VOXTYPE_CPU_BACKUP, active_bin);
         }
@@ -917,7 +930,7 @@ fn disable_simple_mode() -> anyhow::Result<()> {
 
     if use_native_layout {
         // New layout: create symlink to voxtype-native
-        symlink(native_path, active_bin).map_err(|e| {
+        cross_platform_link(native_path, active_bin).map_err(|e| {
             anyhow::anyhow!(
                 "Failed to create symlink (need sudo?): {}\n\
                  Try: sudo voxtype setup gpu --disable",

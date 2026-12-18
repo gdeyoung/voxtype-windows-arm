@@ -41,6 +41,7 @@
 //! launcher's args so qs stays in the foreground.
 
 use std::env;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};

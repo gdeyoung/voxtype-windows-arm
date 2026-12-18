@@ -12,6 +12,9 @@ use crate::error::Result;
 use crate::hotkey::{self, HotkeyEvent};
 #[cfg(target_os = "macos")]
 use crate::hotkey_macos::{self as hotkey, HotkeyEvent};
+#[cfg(target_os = "windows")]
+use crate::hotkey_windows::{self as hotkey, HotkeyEvent};
+#[cfg(not(target_os = "windows"))]
 use crate::meeting::{self, MeetingDaemon, MeetingEvent, StorageConfig};
 use crate::model_catalog;
 use crate::model_catalog::override_config;
@@ -26,11 +29,23 @@ use crate::state::{ChunkResult, State};
 use crate::text::vocabulary::Vocabulary;
 use crate::text::TextProcessor;
 use crate::transcribe::{StreamHandle, StreamingEvent, Transcriber};
+#[cfg(unix)]
 use pidlock::Pidlock;
+#[cfg(unix)]
+type InstanceLock = Pidlock;
+#[cfg(not(unix))]
+struct InstanceLock;
+#[cfg(not(unix))]
+impl InstanceLock {
+    fn new(_path: &str) -> Self { Self }
+    fn acquire(&mut self) -> std::result::Result<(), String> { Ok(()) }
+    fn release(&mut self) -> std::result::Result<(), String> { Ok(()) }
+}
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+#[cfg(unix)]
 use tokio::signal::unix::{signal, SignalKind};
 
 /// Runtime-directory marker holding the last model-load failure notified at
@@ -85,7 +100,7 @@ async fn send_notification_with_lifetime(
         notification::send_status(&title, body, urgency, lifetime).await;
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     {
         // terminal-notifier has no urgency or lifetime concept; ignore both.
         let _ = (urgency, lifetime);
@@ -276,7 +291,7 @@ fn cleanup_stale_lockfile(lock_path: &std::path::Path) -> bool {
 /// touches at startup (PID file, OSD audio socket, cancel/override files,
 /// meeting state) belongs to whichever instance is already running, so a
 /// refused second instance has to leave before touching any of it.
-fn acquire_instance_lock(runtime_dir: &std::path::Path) -> Result<Pidlock> {
+fn acquire_instance_lock(runtime_dir: &std::path::Path) -> Result<InstanceLock> {
     std::fs::create_dir_all(runtime_dir).map_err(|e| {
         crate::error::VoxtypeError::Config(format!(
             "Failed to create runtime directory {:?}: {}",
@@ -286,7 +301,7 @@ fn acquire_instance_lock(runtime_dir: &std::path::Path) -> Result<Pidlock> {
 
     let lock_path = runtime_dir.join("voxtype.lock");
     let lock_path_str = lock_path.to_string_lossy().to_string();
-    let mut pidlock = Pidlock::new(&lock_path_str);
+    let mut pidlock = InstanceLock::new(&lock_path_str);
 
     if pidlock.acquire().is_ok() {
         tracing::debug!("Acquired PID lock at {:?}", lock_path);
@@ -295,7 +310,7 @@ fn acquire_instance_lock(runtime_dir: &std::path::Path) -> Result<Pidlock> {
 
     #[cfg(unix)]
     if cleanup_stale_lockfile(&lock_path) {
-        pidlock = Pidlock::new(&lock_path_str);
+        pidlock = InstanceLock::new(&lock_path_str);
         if let Err(e) = pidlock.acquire() {
             tracing::error!("Failed to acquire lock after stale cleanup: {:?}", e);
             return Err(crate::error::VoxtypeError::Config(format!(
@@ -831,6 +846,7 @@ fn check_meeting_notes() -> bool {
 }
 
 /// A `voxtype meeting soundcheck` request, consumed.
+#[cfg(not(target_os = "windows"))]
 fn take_soundcheck_trigger() -> Option<meeting::soundcheck::Request> {
     let file = Config::runtime_dir().join(meeting::soundcheck::TRIGGER);
     let text = std::fs::read_to_string(&file).ok()?;
@@ -839,6 +855,7 @@ fn take_soundcheck_trigger() -> Option<meeting::soundcheck::Request> {
 }
 
 /// A sound check the daemon is running.
+#[cfg(not(target_os = "windows"))]
 struct Soundcheck {
     /// The meeting's capture, canceller and liveness guard included.
     opened: meeting::soundcheck::MeetingCapture,
@@ -849,6 +866,7 @@ struct Soundcheck {
 }
 
 /// The meeting named by a `meeting_summary_updated` trigger, taken.
+#[cfg(not(target_os = "windows"))]
 fn take_summary_updated() -> Option<String> {
     let file = Config::runtime_dir().join(meeting::SUMMARY_UPDATED_TRIGGER);
     let id = std::fs::read_to_string(&file).ok()?;
@@ -869,6 +887,7 @@ fn take_trigger(name: &str) -> bool {
 }
 
 /// Clean up any stale meeting command files on startup
+#[cfg(not(target_os = "windows"))]
 fn cleanup_meeting_files() {
     let runtime_dir = Config::runtime_dir();
     for name in &[
@@ -892,6 +911,7 @@ fn cleanup_meeting_files() {
 }
 
 /// Where meetings are stored, per `[meeting] storage_path`.
+#[cfg(not(target_os = "windows"))]
 fn meeting_storage_config(config: &Config) -> StorageConfig {
     let storage_path = if config.meeting.storage_path == "auto" {
         Config::data_dir().join("meetings")
@@ -909,6 +929,7 @@ fn meeting_storage_config(config: &Config) -> StorageConfig {
 /// Mark meetings still active or paused as interrupted on daemon startup:
 /// the daemon that recorded them crashed or was killed, so none of them
 /// finished. `voxtype meeting recover` finishes or discards them.
+#[cfg(not(target_os = "windows"))]
 fn cleanup_stale_meetings(config: &Config) {
     match meeting::MeetingStorage::open(meeting_storage_config(config)) {
         Ok(storage) => match storage.interrupt_stale_meetings() {
@@ -929,6 +950,7 @@ fn cleanup_stale_meetings(config: &Config) {
 }
 
 /// Write meeting state file for external integrations
+#[cfg(not(target_os = "windows"))]
 fn write_meeting_state_file(path: &PathBuf, state: &str, meeting_id: Option<&str>) {
     let content = if let Some(id) = meeting_id {
         format!("{}\n{}", state, id)
@@ -1122,7 +1144,8 @@ pub async fn deliver_to_file_observed(
     text: &str,
     cfg: &crate::config::OutputConfig,
     fallback: &[Box<dyn TextOutput>],
-    history_context: Option<&crate::history::recorder::DeliveryContext>,
+    #[cfg(not(target_os = "windows"))]
+    history_context: Option<&crate::meeting_compat::DeliveryContext>,
 ) -> FileDelivery {
     if let Some(cmd) = &cfg.pre_output_command {
         if let Err(e) = output::run_hook(cmd, "pre_output").await {
@@ -1140,7 +1163,10 @@ pub async fn deliver_to_file_observed(
                     fallback,
                     text,
                     output::OutputOptions {
+                        #[cfg(not(target_os = "windows"))]
                         history_context,
+                        #[cfg(target_os = "windows")]
+                        history_context: None,
                         pre_output_command: None,
                         post_output_command: None,
                         wait_for_modifier_release: false,
@@ -1255,12 +1281,14 @@ pub struct Daemon {
     /// Audio level broadcaster for the OSD (None when disabled or bind failed)
     level_hub: Option<audio::levels::LevelHub>,
     /// Meeting transcript/status broadcaster for the meeting HUD (None if bind failed)
+    #[cfg(not(target_os = "windows"))]
     meeting_event_hub: Option<meeting::MeetingEventHub>,
     /// The daemon's current view of the active (or most recently ended)
     /// meeting, mirrored into `meeting_event_hub`'s `hello` snapshot on every
     /// transition. Source of truth for the HUD; independent of the meeting
     /// state *file* (`write_meeting_state_file`), which exists for Waybar-
     /// style consumers that only want the plain-text status.
+    #[cfg(not(target_os = "windows"))]
     meeting_hud: meeting::MeetingHudState,
     /// Active per-recording level emitter task; aborted when recording stops
     level_emitter_task: Option<tokio::task::JoinHandle<()>>,
@@ -1362,31 +1390,44 @@ pub struct Daemon {
     // Voice Activity Detection (filters silence-only recordings)
     vad: Option<Arc<dyn crate::vad::VoiceActivityDetector>>,
     // Meeting mode daemon (optional, created when meeting starts)
+    #[cfg(not(target_os = "windows"))]
     meeting_daemon: Option<MeetingDaemon>,
     // Meeting state file path
+    #[cfg(not(target_os = "windows"))]
     meeting_state_file_path: Option<PathBuf>,
     // Audio capture for meeting mode (dual: mic + loopback)
+    #[cfg(not(target_os = "windows"))]
     meeting_audio_capture: Option<audio::DualCapture>,
     /// A running `voxtype meeting soundcheck`.
+    #[cfg(not(target_os = "windows"))]
     meeting_soundcheck: Option<Soundcheck>,
     /// The meeting.sock level publisher and its "recording, not paused" flag.
+    #[cfg(not(target_os = "windows"))]
     meeting_levels: Option<(
         tokio::task::JoinHandle<()>,
         Arc<std::sync::atomic::AtomicBool>,
     )>,
     // Chunk buffers for meeting mode (separate mic and loopback)
+    #[cfg(not(target_os = "windows"))]
     meeting_mic_buffer: Vec<f32>,
+    #[cfg(not(target_os = "windows"))]
     meeting_loopback_buffer: Vec<f32>,
     // Meeting event receiver
+    #[cfg(not(target_os = "windows"))]
     meeting_event_rx: Option<meeting::MeetingEventReceiver>,
     // The recording announcement's progress, while it runs
+    #[cfg(not(target_os = "windows"))]
     meeting_announce_rx: Option<tokio::sync::mpsc::Receiver<meeting::announce::Update>>,
+    #[cfg(not(target_os = "windows"))]
     meeting_announce_task: Option<tokio::task::JoinHandle<meeting::announce::Status>>,
     // When the meeting's capture started: zero on its transcript timeline
+    #[cfg(not(target_os = "windows"))]
     meeting_capture_started: Option<std::time::Instant>,
     // Missing-model notices already shown this run, so each pops up once
+    #[cfg(not(target_os = "windows"))]
     meeting_notices_shown: std::collections::HashSet<String>,
     // Whether this meeting's first transcription error was already notified
+    #[cfg(not(target_os = "windows"))]
     meeting_error_notified: bool,
     // GTCRN speech enhancer for mic echo cancellation
     #[cfg(feature = "onnx-common")]
@@ -1394,11 +1435,14 @@ pub struct Daemon {
     // Whether the running meeting's mic goes through GTCRN. The enhancer
     // stays loaded between meetings; a meeting on the echo canceller skips it.
     #[cfg_attr(not(feature = "onnx-common"), allow(dead_code))]
+    #[cfg(not(target_os = "windows"))]
     meeting_gtcrn: bool,
     // PipeWire's echo canceller, while a meeting on speakers runs
+    #[cfg(not(target_os = "windows"))]
     meeting_echo_canceller: Option<audio::echo_cancel::EchoCanceller>,
     // Watches the first seconds of the cancelled mic for a canceller that
     // delivers nothing; set while that is still open
+    #[cfg(not(target_os = "windows"))]
     meeting_aec_liveness: Option<audio::echo_cancel::LivenessCheck>,
     // Media players that were paused when recording started (for resume on stop)
     paused_media_players: Vec<String>,
@@ -1434,8 +1478,11 @@ pub struct Daemon {
     // Dictation history (#209): settings, paths, and the dictation in
     // flight. Filled in as the session goes, written once it is back to
     // idle, so recording it never delays output.
+    #[cfg(not(target_os = "windows"))]
     history: Arc<std::sync::Mutex<crate::history::recorder::Recorder>>,
+    #[cfg(not(target_os = "windows"))]
     dictation: std::sync::Mutex<Option<crate::history::recorder::Pending>>,
+    #[cfg(not(target_os = "windows"))]
     history_maintenance: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -1477,6 +1524,7 @@ impl Daemon {
 
     pub fn new(config: Config, config_path: Option<PathBuf>) -> Self {
         let state_file_path = config.resolve_state_file();
+        #[cfg(not(target_os = "windows"))]
         let history = Arc::new(std::sync::Mutex::new(
             crate::history::recorder::Recorder::new(&config, config_path.clone()),
         ));
@@ -1616,7 +1664,9 @@ impl Daemon {
             post_processor,
             last_dictation: None,
             level_hub: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_event_hub: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_hud: meeting::MeetingHudState::idle(),
             level_emitter_task: None,
             silence_tracker: None,
@@ -1656,23 +1706,39 @@ impl Daemon {
             eager_chunk_tasks: Vec::new(),
             eager_decoded: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             vad,
+            #[cfg(not(target_os = "windows"))]
             meeting_daemon: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_state_file_path,
+            #[cfg(not(target_os = "windows"))]
             meeting_audio_capture: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_levels: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_soundcheck: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_mic_buffer: Vec::new(),
+            #[cfg(not(target_os = "windows"))]
             meeting_loopback_buffer: Vec::new(),
+            #[cfg(not(target_os = "windows"))]
             meeting_event_rx: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_announce_rx: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_announce_task: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_capture_started: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_notices_shown: std::collections::HashSet::new(),
+            #[cfg(not(target_os = "windows"))]
             meeting_error_notified: false,
             #[cfg(feature = "onnx-common")]
             speech_enhancer: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_gtcrn: false,
+            #[cfg(not(target_os = "windows"))]
             meeting_echo_canceller: None,
+            #[cfg(not(target_os = "windows"))]
             meeting_aec_liveness: None,
             paused_media_players: Vec::new(),
             ducked_media_streams: Vec::new(),
@@ -1684,13 +1750,17 @@ impl Daemon {
             last_state_idle: std::sync::atomic::AtomicBool::new(true),
             osd_outcome_sent: std::sync::atomic::AtomicBool::new(false),
             model_upgrade_pending,
+            #[cfg(not(target_os = "windows"))]
             history,
+            #[cfg(not(target_os = "windows"))]
             dictation: std::sync::Mutex::new(None),
+            #[cfg(not(target_os = "windows"))]
             history_maintenance: None,
         }
     }
 
     /// Add to the dictation in flight, when history is recording it.
+    #[cfg(not(target_os = "windows"))]
     fn history_note(&self, note: impl FnOnce(&mut crate::history::recorder::Pending)) {
         if let Some(pending) = self
             .dictation
@@ -1703,15 +1773,25 @@ impl Daemon {
     }
 
     /// Start recording a dictation to history, if it is on and not paused.
-    fn history_context(&self) -> Option<crate::history::recorder::DeliveryContext> {
-        self.dictation
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .as_ref()
-            .map(|pending| pending.delivery_context())
+    fn history_context(&self) -> Option<crate::meeting_compat::DeliveryContext> {
+        #[cfg(not(target_os = "windows"))]
+        {
+            self.dictation
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .as_ref()
+                .map(|pending| pending.delivery_context())
+        }
+        #[cfg(target_os = "windows")]
+        {
+            None
+        }
     }
 
+    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(target_os = "windows"))]
     /// Copy facts reported by the engine selected for this recording.
+    #[cfg(not(target_os = "windows"))]
     fn history_transcriber_metadata(&self, engine: &dyn Transcriber) {
         let metadata = engine.runtime_metadata();
         let language = engine.last_detected_language();
@@ -1726,9 +1806,12 @@ impl Daemon {
             }
         });
     }
+    #[cfg(not(target_os = "windows"))]
 
+    #[cfg(not(target_os = "windows"))]
     /// Start recording a dictation to history, if it is on and not paused.
     fn history_eager_transcriber_metadata(&self, engine: &dyn Transcriber) {
+    #[cfg(not(target_os = "windows"))]
         if self
             .eager_decoded
             .load(std::sync::atomic::Ordering::Acquire)
@@ -1736,6 +1819,7 @@ impl Daemon {
             self.history_transcriber_metadata(engine);
         } else {
             let loaded = engine.runtime_metadata();
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|pending| {
                 if let Some(model) = loaded.model {
                     pending.entry.model = model;
@@ -1747,6 +1831,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(not(target_os = "windows"))]
     fn history_begin(&self, state: &State) {
         use crate::history::Trigger;
         let pending = self
@@ -1781,6 +1866,7 @@ impl Daemon {
     }
 
     /// The dictation is over: write it in the background.
+    #[cfg(not(target_os = "windows"))]
     fn history_commit(&self) {
         let pending = self
             .dictation
@@ -2090,6 +2176,7 @@ impl Daemon {
     /// Publish `outcome.json` saying how the session just ended, for OSD
     /// frontends to confirm the result.
     fn publish_osd_outcome(&self, outcome: osd::session::OutcomeKind, chars: usize) {
+        #[cfg(not(target_os = "windows"))]
         {
             use crate::history::Outcome;
             use osd::session::OutcomeKind;
@@ -2105,6 +2192,7 @@ impl Daemon {
                 OutcomeKind::Error => Outcome::TranscriptionFailed,
                 OutcomeKind::OutputFailed => Outcome::OutputFailed,
             };
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|p| p.outcome(decided, None));
         }
         if self.state_file_path.is_none()
@@ -2417,7 +2505,8 @@ impl Daemon {
         self.update_state("streaming");
         self.begin_osd_session(state);
         self.active_transcriber = Some(transcriber);
-        self.history_note(|pending| pending.transcribing(0));
+        #[cfg(not(target_os = "windows"))]
+                self.history_note(|pending| pending.transcribing(0));
         *streaming_session =
             Some(StreamingSession::new().with_history_context(self.history_context()));
         self.play_feedback(SoundEvent::RecordingStart);
@@ -2610,7 +2699,8 @@ impl Daemon {
         self.start_streaming_drain_pump();
         if let Some(mut capture) = audio_capture.take() {
             match capture.stop().await {
-                Ok(samples) => {
+        #[cfg(not(target_os = "windows"))]
+                        Ok(samples) => {
                     self.history_note(|pending| pending.entry.audio_ms = samples.len() as u64 / 16);
                     // Kept for `end_streaming`, which recovers the dictation
                     // from it if the backend fails before typing anything.
@@ -2765,8 +2855,8 @@ impl Daemon {
                 self.deliver_buffered_streaming_text(state, buffered);
                 return;
             }
-        }
         if let Some(Some(error)) = failure {
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|pending| {
                 pending.outcome(crate::history::Outcome::TranscriptionFailed, Some(error))
             });
@@ -2774,8 +2864,10 @@ impl Daemon {
         }
 
         if let Some(engine) = self.active_transcriber.take() {
+            #[cfg(not(target_os = "windows"))]
             self.history_transcriber_metadata(engine.as_ref());
         }
+        #[cfg(not(target_os = "windows"))]
         self.history_note(|pending| pending.transcribed());
 
         // File-output sessions (`--file=path`) never typed anything as
@@ -2797,10 +2889,11 @@ impl Daemon {
             let vocabulary = profile
                 .as_ref()
                 .and_then(|name| self.profile_vocabularies.get(name));
-            let raw_text = buffered;
+        let raw_text = buffered;
             let final_text = self
                 .text_processor
                 .process_with_vocabulary(&raw_text, vocabulary);
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|p| p.texts(&raw_text, &final_text));
 
             let delivery = self.deliver_file_output(&output_path, &final_text).await;
@@ -2812,6 +2905,7 @@ impl Daemon {
                 };
                 let fallback_text =
                     fell_back.then(|| output::delivered_form(&final_text).into_owned());
+                #[cfg(not(target_os = "windows"))]
                 self.history_note(|p| {
                     if let Some(text) = &fallback_text {
                         p.delivered_text(text);
@@ -2874,6 +2968,7 @@ impl Daemon {
             .cloned();
         {
             let mode = format!("{:?}", self.config.output.mode).to_lowercase();
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|p| {
                 p.texts(&raw, &streamed);
                 p.entry.output = Some(crate::history::OutputInfo {
@@ -2902,6 +2997,7 @@ impl Daemon {
         *state = State::Idle;
         self.update_state("idle");
         self.discard_recording_overrides();
+        }
     }
 
     /// Deliver text a streaming session buffered but never typed (it
@@ -2910,6 +3006,7 @@ impl Daemon {
     /// output chain, exactly like a batch dictation.
     fn deliver_buffered_streaming_text(&mut self, state: &mut State, text: String) {
         tracing::info!("Delivering buffered streaming text through normal output");
+        #[cfg(not(target_os = "windows"))]
         self.history_note(|p| p.transcribing(0));
         *state = State::Transcribing { audio: Vec::new() };
         self.update_state("transcribing");
@@ -2935,6 +3032,7 @@ impl Daemon {
         // Batch output resolves its file target from one-shot overrides
         // that the streaming start already consumed; carry it across.
         self.streaming_recovery_file_output_path = file_output_path;
+        #[cfg(not(target_os = "windows"))]
         self.history_note(|p| p.transcribing(samples.len()));
 
         let audio_duration = samples.len() as f32 / 16000.0;
@@ -3081,6 +3179,7 @@ impl Daemon {
             } else if let Some(engine) = eager_transcriber.as_ref() {
                 // Loaded does not mean this recording reached a decode.
                 let loaded = engine.runtime_metadata();
+                #[cfg(not(target_os = "windows"))]
                 self.history_note(|pending| {
                     if let Some(model) = loaded.model {
                         pending.entry.model = model;
@@ -3088,6 +3187,7 @@ impl Daemon {
                     pending.entry.model_load_ms = loaded.model_load_ms;
                 });
             }
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|pending| pending.transcribed());
 
             if let State::EagerRecording {
@@ -3143,6 +3243,7 @@ impl Daemon {
             if let Some(engine) = self.active_transcriber.as_ref() {
                 self.history_transcriber_metadata(engine.as_ref());
             }
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|pending| pending.transcribed());
             self.active_transcriber = None;
             // A cancelled streaming recovery must not hand its file target
@@ -3212,6 +3313,7 @@ impl Daemon {
         if let Some(engine) = self.active_transcriber.take() {
             self.history_transcriber_metadata(engine.as_ref());
         }
+        #[cfg(not(target_os = "windows"))]
         self.history_note(|pending| pending.transcribed());
 
         self.discard_recording_overrides();
@@ -4008,6 +4110,7 @@ impl Daemon {
     }
 
     /// Update the meeting state file if configured
+    #[cfg(not(target_os = "windows"))]
     fn update_meeting_state(&mut self, state_name: &str, meeting_id: Option<&str>) {
         if let Some(ref path) = self.meeting_state_file_path {
             write_meeting_state_file(path, state_name, meeting_id);
@@ -4042,6 +4145,7 @@ impl Daemon {
 
     /// A meeting was retitled (`voxtype meeting title`, or from the
     /// calendar), its storage already updated: bring the running meeting,
+    #[cfg(not(target_os = "windows"))]
     /// its speaker names and the meeting view up to date.
     async fn apply_retitle(&mut self, retitle: meeting::retitle::Retitle) {
         let live = self
@@ -4099,6 +4203,7 @@ impl Daemon {
     /// started is called. A title found is stored and sent back through the
     /// retitle trigger, unless the meeting got a real title meanwhile. Any
     /// failure leaves the title as it is.
+    #[cfg(not(target_os = "windows"))]
     fn title_from_calendar(
         &self,
         meeting_id: meeting::MeetingId,
@@ -4201,6 +4306,7 @@ impl Daemon {
     /// Dictation's loaded transcriber, when a meeting configured as `meeting`
     /// can use it instead of loading its own copy.
     fn resident_transcriber_for(&mut self, meeting: &Config) -> Option<Arc<dyn Transcriber>> {
+    #[cfg(not(target_os = "windows"))]
         if !meeting::start::shares_dictation_transcriber(&self.config, meeting) {
             return None;
         }
@@ -4223,6 +4329,7 @@ impl Daemon {
     }
 
     /// Start a new meeting
+    #[cfg(not(target_os = "windows"))]
     async fn start_meeting(
         &mut self,
         title: Option<String>,
@@ -4467,6 +4574,7 @@ impl Daemon {
     /// Publish the meeting's per-track levels on meeting.sock about ten
     /// times a second, while a client is connected. The publisher only reads
     /// the meters; the capture feeds them and never waits on it.
+    #[cfg(not(target_os = "windows"))]
     fn start_meeting_levels(&mut self, meters: meeting::levels::MeetingMeters, meeting_id: &str) {
         self.stop_meeting_levels();
         let Some(hub) = self.meeting_event_hub.clone() else {
@@ -4487,6 +4595,7 @@ impl Daemon {
     /// Start a sound check: the meeting's capture, opened as a meeting
     /// would, its levels on meeting.sock, nothing recorded. Asking again
     /// while one runs gives it `seconds` more.
+    #[cfg(not(target_os = "windows"))]
     async fn start_soundcheck(&mut self, seconds: u64) {
         use meeting::soundcheck::SoundcheckEvent;
         if self.meeting_daemon.is_some() {
@@ -4540,6 +4649,7 @@ impl Daemon {
     }
 
     /// End a running sound check, saying why.
+    #[cfg(not(target_os = "windows"))]
     async fn stop_soundcheck(&mut self, reason: &str) {
         let Some(mut sc) = self.meeting_soundcheck.take() else {
             return;
@@ -4623,6 +4733,7 @@ impl Daemon {
 
     /// The announcement's progress: keep it out of the transcript once it
     /// plays, and tell `meeting status` and the views where it got to.
+    #[cfg(not(target_os = "windows"))]
     fn on_announcement_update(&mut self, update: meeting::announce::Update) {
         use meeting::announce::{Update, Window};
         let on_timeline = |at: std::time::Instant, started: Option<std::time::Instant>| {
@@ -4672,6 +4783,7 @@ impl Daemon {
     }
 
     /// Stop the current meeting
+    #[cfg(not(target_os = "windows"))]
     async fn stop_meeting(&mut self) -> Result<()> {
         self.stop_meeting_levels();
         if self.meeting_daemon.is_some() {
@@ -4718,19 +4830,19 @@ impl Daemon {
             };
             for event in pending {
                 match event {
-                    MeetingEvent::ChunkProcessed { chunk_id, segments } => {
+                    meeting_compat::MeetingEvent::ChunkProcessed { chunk_id, segments } => {
                         self.publish_meeting_chunk(chunk_id, &segments);
                     }
-                    MeetingEvent::SpeakerRenamed { from, to } => {
+                    meeting_compat::MeetingEvent::SpeakerRenamed { from, to } => {
                         self.publish_meeting_rename(&from, &to);
                     }
-                    MeetingEvent::SegmentUpdated { segment } => {
+                    meeting_compat::MeetingEvent::SegmentUpdated { segment } => {
                         self.publish_segment_updated(&segment);
                     }
-                    MeetingEvent::SegmentDeleted { segment_id } => {
+                    meeting_compat::MeetingEvent::SegmentDeleted { segment_id } => {
                         self.publish_segment_deleted(segment_id);
                     }
-                    MeetingEvent::SummaryUpdated { meeting_id } => {
+                    meeting_compat::MeetingEvent::SummaryUpdated { meeting_id } => {
                         if let Some(ref hub) = self.meeting_event_hub {
                             hub.publish_summary_updated(&meeting_id.to_string());
                         }
@@ -4808,6 +4920,7 @@ impl Daemon {
 
     /// Post a meeting status notification, unless `[meeting]
     /// status_notifications` says not to or (in auto mode) a meeting view is
+    #[cfg(not(target_os = "windows"))]
     /// already showing the same thing. Errors never come through here.
     async fn meeting_status_notice(
         &self,
@@ -4832,6 +4945,7 @@ impl Daemon {
     }
 
     /// Pause the current meeting
+    #[cfg(not(target_os = "windows"))]
     async fn pause_meeting(&mut self) -> Result<()> {
         if let Some(ref mut daemon) = self.meeting_daemon {
             daemon.pause().await?;
@@ -4854,6 +4968,7 @@ impl Daemon {
     }
 
     /// Resume the current meeting
+    #[cfg(not(target_os = "windows"))]
     async fn resume_meeting(&mut self) -> Result<()> {
         if let Some(ref mut daemon) = self.meeting_daemon {
             daemon.resume().await?;
@@ -4883,6 +4998,7 @@ impl Daemon {
     /// Tell meeting.sock which meetings never finished, for the recovery
     /// card: at startup, and again when `meeting recover` finished or
     /// discarded one.
+    #[cfg(not(target_os = "windows"))]
     fn announce_recoverable_meetings(&self) {
         let Some(ref hub) = self.meeting_event_hub else {
             return;
@@ -4914,6 +5030,7 @@ impl Daemon {
     /// finished and was not announced before, under the same
     /// `status_notifications` rule as the other meeting notices. Its Finish
     /// or Open button runs `voxtype meeting recover --finish` or
+    #[cfg(not(target_os = "windows"))]
     /// `voxtype meeting view`.
     fn notify_interrupted_meetings(&self) {
         use meeting::recover::notify;
@@ -4981,6 +5098,7 @@ impl Daemon {
         });
     }
 
+    #[cfg(not(target_os = "windows"))]
     async fn handle_meeting_triggers(&mut self) -> bool {
         let mut changed = false;
 
@@ -5213,6 +5331,7 @@ impl Daemon {
     /// back. `meeting status` always follows it. The first time a track
     /// goes missing in a meeting, the meeting views get it as an error and
     /// the user a notification, once per track however long it lasts.
+    #[cfg(not(target_os = "windows"))]
     async fn on_track_changes(&mut self, changes: Vec<meeting::silent_track::Change>) {
         use meeting::silent_track::{self, Change};
         let Some(daemon) = self.meeting_daemon.as_ref() else {
@@ -5259,6 +5378,7 @@ impl Daemon {
     /// The echo canceller has delivered only digital silence since the
     /// meeting started: it is not hearing the mic, and every line of yours
     /// would be lost. Record the mic directly instead, with GTCRN, as a
+    #[cfg(not(target_os = "windows"))]
     /// meeting does when the canceller cannot start.
     async fn leave_silent_echo_canceller(&mut self) {
         let rms = self
@@ -5352,6 +5472,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(not(target_os = "windows"))]
     async fn process_buffered_meeting_audio(&mut self, include_tail: bool) {
         let chunk_samples = self.meeting_chunk_samples();
 
@@ -5425,6 +5546,7 @@ impl Daemon {
         transcriber: Arc<dyn Transcriber>,
     ) {
         self.active_transcriber = Some(transcriber.clone());
+        #[cfg(not(target_os = "windows"))]
         self.history_note(|pending| pending.transcribing(0));
         tracing::debug!(
             "Spawning eager transcription for chunk {} ({:.1}s)",
@@ -5520,6 +5642,7 @@ impl Daemon {
 
         self.eager_chunk_tasks = remaining_tasks;
         if let Some(error) = failure {
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|pending| {
                 pending.outcome(crate::history::Outcome::TranscriptionFailed, Some(error))
             });
@@ -5562,6 +5685,7 @@ impl Daemon {
         }
 
         if let Some(error) = failure {
+            #[cfg(not(target_os = "windows"))]
             self.history_note(|pending| {
                 pending.outcome(crate::history::Outcome::TranscriptionFailed, Some(error))
             });
@@ -5587,6 +5711,7 @@ impl Daemon {
 
         let audio_duration = accumulated_audio.len() as f32 / 16000.0;
         self.active_transcriber = Some(transcriber.clone());
+        #[cfg(not(target_os = "windows"))]
         self.history_note(|p| p.transcribing(accumulated_audio.len()));
         tracing::info!(
             "Finishing eager recording: {:.1}s of audio, {} chunks already transcribed",
@@ -5642,6 +5767,7 @@ impl Daemon {
                     }
                     self.report_no_speech(&result).await;
                     self.history_eager_transcriber_metadata(transcriber.as_ref());
+                    #[cfg(not(target_os = "windows"))]
                     self.history_note(|pending| pending.transcribed());
                     self.publish_empty_outcome();
                     return None;
@@ -5663,6 +5789,7 @@ impl Daemon {
                 }
                 Ok(Err(e)) => {
                     tracing::warn!("Tail transcription failed: {}", e);
+                    #[cfg(not(target_os = "windows"))]
                     self.history_note(|pending| {
                         pending.outcome(
                             crate::history::Outcome::TranscriptionFailed,
@@ -5672,6 +5799,7 @@ impl Daemon {
                 }
                 Err(e) => {
                     tracing::warn!("Tail transcription task panicked: {}", e);
+                    #[cfg(not(target_os = "windows"))]
                     self.history_note(|pending| {
                         pending.outcome(
                             crate::history::Outcome::TranscriptionFailed,
@@ -5684,6 +5812,7 @@ impl Daemon {
 
         // Combine all chunk results
         self.history_eager_transcriber_metadata(transcriber.as_ref());
+        #[cfg(not(target_os = "windows"))]
         self.history_note(|pending| pending.transcribed());
         let chunk_count = chunk_results.len();
         let combined = eager::combine_chunk_results(chunk_results);
@@ -5735,6 +5864,7 @@ impl Daemon {
             match stop_result {
                 Ok(samples) => {
                     let audio_duration = samples.len() as f32 / 16000.0;
+                    #[cfg(not(target_os = "windows"))]
                     self.history_note(|p| p.transcribing(samples.len()));
 
                     // Skip if too short (likely accidental press)
@@ -5781,6 +5911,7 @@ impl Daemon {
                     {
                         Ok(transcriber) => transcriber,
                         Err(()) => {
+                            #[cfg(not(target_os = "windows"))]
                             self.history_note(|p| {
                                 p.outcome(
                                     crate::history::Outcome::TranscriptionFailed,
@@ -5805,6 +5936,7 @@ impl Daemon {
                 }
                 Err(e) => {
                     tracing::warn!("Recording error: {}", e);
+                    #[cfg(not(target_os = "windows"))]
                     self.history_note(|p| {
                         p.outcome(
                             crate::history::Outcome::TranscriptionFailed,
@@ -5898,6 +6030,7 @@ impl Daemon {
         if let Some(engine) = active_transcriber.as_ref() {
             self.history_transcriber_metadata(engine.as_ref());
         }
+        #[cfg(not(target_os = "windows"))]
         self.history_note(|pending| pending.transcribed());
         match result {
             Ok(Ok(text)) => {
@@ -6089,6 +6222,7 @@ impl Daemon {
                             .as_ref()
                             .and_then(|t| t.last_detected_language());
                         let profile = profile_override.clone();
+                        #[cfg(not(target_os = "windows"))]
                         self.history_note(|p| {
                             p.texts(&text, &final_text);
                             if language.is_some() {
@@ -6104,7 +6238,8 @@ impl Daemon {
                         };
 
                         let delivery = self.deliver_file_output(&output_path, &final_text).await;
-                        {
+                        #[cfg(not(target_os = "windows"))]
+                                                {
                             use crate::history::{Outcome, OutputInfo};
                             let (fell_back, error) = match &delivery {
                                 FileDelivery::Written => (false, None),
@@ -6113,6 +6248,7 @@ impl Daemon {
                             };
                             let fallback_text =
                                 fell_back.then(|| output::delivered_form(&final_text).into_owned());
+                            #[cfg(not(target_os = "windows"))]
                             self.history_note(|p| {
                                 // The file gets the text as is; the clipboard
                                 // fallback gets it through the output chain.
@@ -6290,7 +6426,8 @@ impl Daemon {
                         output_options,
                     )
                     .await;
-                    {
+                        #[cfg(not(target_os = "windows"))]
+                                            {
                         use crate::history::{Outcome, OutputInfo};
                         let mode = format!("{:?}", output_config.mode).to_lowercase();
                         let auto_submit = output_config.auto_submit;
@@ -6299,6 +6436,7 @@ impl Daemon {
                             Err(e) => (None, false, Some(e.to_string())),
                         };
                         let delivered_text = delivery.as_ref().ok().map(|d| d.text.clone());
+                        #[cfg(not(target_os = "windows"))]
                         self.history_note(|p| {
                             if let Some(text) = &delivered_text {
                                 p.delivered_text(text);
@@ -6354,6 +6492,7 @@ impl Daemon {
             }
             Ok(Err(e)) => {
                 tracing::error!("Transcription failed: {}", e);
+                #[cfg(not(target_os = "windows"))]
                 self.history_note(|p| {
                     p.outcome(
                         crate::history::Outcome::TranscriptionFailed,
@@ -6368,9 +6507,11 @@ impl Daemon {
                 // JoinError - task was cancelled or panicked
                 if !join_error_poisons_engine(&e) {
                     tracing::debug!("Transcription task was cancelled");
+                    #[cfg(not(target_os = "windows"))]
                     self.history_note(|p| p.outcome(crate::history::Outcome::Cancelled, None));
                 } else {
                     tracing::error!("Transcription task panicked: {}", e);
+                    #[cfg(not(target_os = "windows"))]
                     self.history_note(|p| {
                         p.outcome(
                             crate::history::Outcome::TranscriptionFailed,
@@ -6715,15 +6856,32 @@ impl Daemon {
         self.pid_file_path = write_pid_file();
 
         // Set up signal handlers for external control
-        let mut sigusr1 = signal(SignalKind::user_defined1()).map_err(|e| {
-            crate::error::VoxtypeError::Config(format!("Failed to set up SIGUSR1 handler: {}", e))
-        })?;
-        let mut sigusr2 = signal(SignalKind::user_defined2()).map_err(|e| {
-            crate::error::VoxtypeError::Config(format!("Failed to set up SIGUSR2 handler: {}", e))
-        })?;
-        let mut sigterm = signal(SignalKind::terminate()).map_err(|e| {
-            crate::error::VoxtypeError::Config(format!("Failed to set up SIGTERM handler: {}", e))
-        })?;
+        #[cfg(unix)]
+        {
+            let mut sigusr1 = signal(SignalKind::user_defined1()).map_err(|e| {
+                crate::error::VoxtypeError::Config(format!("Failed to set up SIGUSR1 handler: {}", e))
+            })?;
+            let mut sigusr2 = signal(SignalKind::user_defined2()).map_err(|e| {
+                crate::error::VoxtypeError::Config(format!("Failed to set up SIGUSR2 handler: {}", e))
+            })?;
+            let mut sigterm = signal(SignalKind::terminate()).map_err(|e| {
+                crate::error::VoxtypeError::Config(format!("Failed to set up SIGTERM handler: {}", e))
+            })?;
+        }
+        #[cfg(not(unix))]
+        {
+            // On Windows, signal handlers are not available. Create dummy
+            // receivers that never resolve so the select! arms compile.
+            struct DummySignal;
+            impl DummySignal {
+                fn recv(&mut self) -> impl std::future::Future<Output = Option<()>> {
+                    std::future::pending()
+                }
+            }
+            let mut sigusr1 = DummySignal;
+            let mut sigusr2 = DummySignal;
+            let mut sigterm = DummySignal;
+        }
 
         // Ensure required directories exist
         Config::ensure_directories().map_err(|e| {
@@ -6761,6 +6919,7 @@ impl Daemon {
         // History retention and compression: now, then once a day. Runs
         // whether or not history is on, so turning it off never leaves old
         // days past their retention.
+        #[cfg(not(target_os = "windows"))]
         if self.history_maintenance.is_none() {
             self.history_maintenance = Some(crate::history::recorder::spawn_daily_maintenance(
                 self.history.clone(),
@@ -6779,6 +6938,8 @@ impl Daemon {
         // whether meeting mode is enabled in config, so a HUD can always
         // connect and simply see the idle snapshot when no meeting is
         // running. Failure to bind is not fatal.
+        #[cfg(not(target_os = "windows"))]
+        {
         let meeting_socket = meeting::events::default_socket_path();
         match meeting::MeetingEventHub::start(meeting_socket.clone()).await {
             Ok(hub) => {
@@ -6797,6 +6958,7 @@ impl Daemon {
                 );
             }
         }
+        }
 
         // Offer to record calls as they start ([meeting.detect]). Held for
         // run()'s lifetime; dropping it stops the watcher.
@@ -6806,6 +6968,7 @@ impl Daemon {
 
         // Keep the calendar link's events fresh for meeting titles. It does
         // nothing until `voxtype meeting calendar set-ics` sets a link.
+        #[cfg(not(target_os = "windows"))]
         let calendar_refresh = self.config.meeting.enabled.then(|| {
             tokio::spawn(meeting::calendar::refresh_forever(
                 meeting::calendar::source::Store::new(
@@ -6813,6 +6976,7 @@ impl Daemon {
                 ),
             ))
         });
+        #[cfg(not(target_os = "windows"))]
         let _calendar_refresh = AbortOnDrop(calendar_refresh);
 
         crate::daemon_status::publish_version();
@@ -6842,7 +7006,7 @@ impl Daemon {
         }
 
         // Initialize hotkey listener (Linux: evdev, macOS: rdev)
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let mut hotkey_listener: Option<Box<dyn hotkey::HotkeyListener>> =
             if self.config.hotkey.enabled {
                 tracing::info!("Hotkey: {}", self.config.hotkey.key);
@@ -6879,7 +7043,7 @@ impl Daemon {
             );
             None
         };
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let hotkey_listener: Option<()> = {
             if self.config.hotkey.enabled {
                 tracing::warn!(
@@ -6961,7 +7125,9 @@ impl Daemon {
         } else {
             None
         };
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        let mut hotkey_rx: Option<tokio::sync::mpsc::Receiver<HotkeyEvent>> = None;
+        #[cfg(target_os = "windows")]
         let mut hotkey_rx: Option<tokio::sync::mpsc::Receiver<HotkeyEvent>> = None;
 
         // Current state
@@ -7508,6 +7674,7 @@ impl Daemon {
                                         elapsed.as_secs_f32(),
                                         timeout_secs
                                     );
+                                    #[cfg(not(target_os = "windows"))]
                                     self.history_note(|p| {
                                         p.entry.ended_by = crate::history::EndedBy::Silence
                                     });
@@ -8038,7 +8205,7 @@ impl Daemon {
                     }
                 }, if self.meeting_event_rx.is_some() => {
                     match event {
-                        Some(MeetingEvent::Started { meeting_id, .. }) => {
+                        Some(meeting_compat::MeetingEvent::Started { meeting_id, .. }) => {
                             // The HUD snapshot for this transition is already
                             // set synchronously in `start_meeting` (title,
                             // diarization info, started_at), ahead of this
@@ -8054,41 +8221,41 @@ impl Daemon {
                                 });
                             }
                         }
-                        Some(MeetingEvent::ChunkProcessed { chunk_id, segments }) => {
+                        Some(meeting_compat::MeetingEvent::ChunkProcessed { chunk_id, segments }) => {
                             tracing::debug!("Meeting event: chunk {} processed with {} segments",
                                 chunk_id, segments.len());
                             self.publish_meeting_chunk(chunk_id, &segments);
                         }
-                        Some(MeetingEvent::SpeakerRenamed { from, to }) => {
+                        Some(meeting_compat::MeetingEvent::SpeakerRenamed { from, to }) => {
                             self.publish_meeting_rename(&from, &to);
                         }
-                        Some(MeetingEvent::SegmentUpdated { segment }) => {
+                        Some(meeting_compat::MeetingEvent::SegmentUpdated { segment }) => {
                             self.publish_segment_updated(&segment);
                         }
-                        Some(MeetingEvent::SegmentDeleted { segment_id }) => {
+                        Some(meeting_compat::MeetingEvent::SegmentDeleted { segment_id }) => {
                             self.publish_segment_deleted(segment_id);
                         }
-                        Some(MeetingEvent::SummaryUpdated { meeting_id }) => {
+                        Some(meeting_compat::MeetingEvent::SummaryUpdated { meeting_id }) => {
                             if let Some(ref hub) = self.meeting_event_hub {
                                 hub.publish_summary_updated(&meeting_id.to_string());
                             }
                         }
-                        Some(MeetingEvent::Paused) => {
+                        Some(meeting_compat::MeetingEvent::Paused) => {
                             // `pause_meeting` already published this via
                             // `update_meeting_state("paused", ...)`.
                             tracing::info!("Meeting event: paused");
                         }
-                        Some(MeetingEvent::Resumed) => {
+                        Some(meeting_compat::MeetingEvent::Resumed) => {
                             // `resume_meeting` already published this via
                             // `update_meeting_state("recording", ...)`.
                             tracing::info!("Meeting event: resumed");
                         }
-                        Some(MeetingEvent::Stopped { meeting_id }) => {
+                        Some(meeting_compat::MeetingEvent::Stopped { meeting_id }) => {
                             // `stop_meeting` already published the "idle"
                             // transition via `update_meeting_state`.
                             tracing::info!("Meeting event: stopped {}", meeting_id);
                         }
-                        Some(MeetingEvent::Error(msg)) => {
+                        Some(meeting_compat::MeetingEvent::Error(msg)) => {
                             tracing::error!("Meeting error: {}", msg);
                             if let Some(ref hub) = self.meeting_event_hub {
                                 hub.publish_error(&msg);
@@ -8150,7 +8317,7 @@ impl Daemon {
         if let Some(mut listener) = hotkey_listener {
             let _ = listener.stop(); // Best effort cleanup
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let _ = hotkey_listener; // Silence unused variable warning
 
         // Abort any pending transcription task
@@ -9675,6 +9842,7 @@ while True:
     /// receiver unread, as inside the loop's trigger handler, and then
     /// takes the next command.
     #[tokio::test]
+    #[cfg(not(target_os = "windows"))]
     async fn an_edit_of_many_lines_leaves_the_daemon_running() {
         const LINES: u32 = 52;
         let dir = TempDir::new().unwrap();
@@ -9700,7 +9868,7 @@ while True:
         let mut running =
             MeetingDaemon::for_test(meeting_config, Arc::new(FixedTranscriber("")), None, tx);
         let id = running.start(Some("Call".to_string()), None).await.unwrap();
-        assert!(matches!(rx.try_recv(), Ok(MeetingEvent::Started { .. })));
+        assert!(matches!(rx.try_recv(), Ok(meeting_compat::MeetingEvent::Started { .. })));
         let transcript = &mut running.current_meeting_mut().unwrap().transcript;
         for i in 0..LINES {
             let start = u64::from(i) * 5_000;
@@ -9739,13 +9907,13 @@ while True:
             .filter(|event| {
                 matches!(
                     event,
-                    MeetingEvent::SegmentUpdated { segment }
+                    meeting_compat::MeetingEvent::SegmentUpdated { segment }
                         if segment.speaker_label.as_deref() == Some("Chris")
                 )
             })
             .count();
         assert_eq!(named, LINES as usize);
-        assert!(matches!(events.last(), Some(MeetingEvent::Paused)));
+        assert!(matches!(events.last(), Some(meeting_compat::MeetingEvent::Paused)));
     }
 
     fn parakeet_daemon(on_demand: bool) -> Daemon {
@@ -10415,6 +10583,7 @@ while True:
     }
 
     #[test]
+    #[cfg(unix)]
     fn test_pidlock_acquisition_succeeds() {
         with_test_runtime_dir(|dir| {
             let lock_path = dir.join("voxtype.lock");
@@ -10429,6 +10598,7 @@ while True:
     }
 
     #[test]
+    #[cfg(unix)]
     fn test_pidlock_blocks_second_instance() {
         with_test_runtime_dir(|dir| {
             let lock_path = dir.join("voxtype.lock");
@@ -10447,6 +10617,7 @@ while True:
     }
 
     #[test]
+    #[cfg(unix)]
     fn test_pidlock_released_on_drop() {
         with_test_runtime_dir(|dir| {
             let lock_path = dir.join("voxtype.lock");

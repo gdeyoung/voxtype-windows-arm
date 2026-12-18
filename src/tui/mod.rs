@@ -4,28 +4,48 @@
 //! (variant picker + daemon status) is functional today; remaining sections
 //! ship as placeholders and will be filled in over subsequent PRs.
 
+#[cfg(not(target_os = "windows"))]
 mod advanced_section;
+#[cfg(not(target_os = "windows"))]
 mod app;
+#[cfg(not(target_os = "windows"))]
 mod audio;
+#[cfg(not(target_os = "windows"))]
 mod common;
+#[cfg(not(target_os = "windows"))]
 mod compositor_bindings;
 mod config_editor;
+#[cfg(not(target_os = "windows"))]
 mod engine;
+#[cfg(not(target_os = "windows"))]
 mod general;
+#[cfg(not(target_os = "windows"))]
 mod history_section;
+#[cfg(not(target_os = "windows"))]
 pub mod history_view;
+#[cfg(not(target_os = "windows"))]
 mod hotkey;
+#[cfg(not(target_os = "windows"))]
 mod meeting_section;
 #[cfg(unix)]
 pub mod meeting_watch;
+#[cfg(not(target_os = "windows"))]
 mod notifications_section;
+#[cfg(not(target_os = "windows"))]
 mod osd_section;
+#[cfg(not(target_os = "windows"))]
 mod output_section;
+#[cfg(not(target_os = "windows"))]
 mod schema_form;
+#[cfg(not(target_os = "windows"))]
 mod section;
+#[cfg(not(target_os = "windows"))]
 mod sidebar;
+#[cfg(not(target_os = "windows"))]
 mod text_section;
+#[cfg(not(target_os = "windows"))]
 mod vad_section;
+#[cfg(not(target_os = "windows"))]
 mod waybar_section;
 
 // Exported beyond the crate so the binary's `voxtype config` handlers write
@@ -34,6 +54,7 @@ mod waybar_section;
 #[allow(unused_imports)]
 pub use config_editor::{ConfigEditor, EditorError, OverlayChange};
 
+#[cfg(not(target_os = "windows"))]
 use crossterm::{
     event::{
         self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyModifiers,
@@ -42,6 +63,7 @@ use crossterm::{
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
+#[cfg(not(target_os = "windows"))]
 use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout, Rect},
@@ -53,9 +75,12 @@ use ratatui::{
 use std::io::{self, Stdout};
 use std::time::Duration;
 
+#[cfg(not(target_os = "windows"))]
 use app::{Action, App};
+#[cfg(not(target_os = "windows"))]
 use section::Section;
 
+#[cfg(not(target_os = "windows"))]
 pub(crate) type Tui = Terminal<CrosstermBackend<Stdout>>;
 
 /// Entry point for the hidden `voxtype configure --probe-audio-devices`
@@ -71,6 +96,7 @@ pub fn probe_audio_devices() {
 /// writes that file instead of the default. Installed before the first section
 /// loads, because a section that has already read the default would save back
 /// to it (#595).
+#[cfg(not(target_os = "windows"))]
 pub fn run(
     force_package_mode: bool,
     config_path: Option<std::path::PathBuf>,
@@ -87,6 +113,15 @@ pub fn run(
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+pub fn run(
+    _force_package_mode: bool,
+    _config_path: Option<std::path::PathBuf>,
+) -> anyhow::Result<()> {
+    anyhow::bail!("The TUI is not available on Windows")
+}
+
+#[cfg(not(target_os = "windows"))]
 pub(crate) fn enter_terminal() -> anyhow::Result<Tui> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -94,6 +129,7 @@ pub(crate) fn enter_terminal() -> anyhow::Result<Tui> {
     Ok(Terminal::new(CrosstermBackend::new(stdout))?)
 }
 
+#[cfg(not(target_os = "windows"))]
 pub(crate) fn leave_terminal(terminal: &mut Tui) -> anyhow::Result<()> {
     disable_raw_mode()?;
     execute!(
@@ -107,6 +143,7 @@ pub(crate) fn leave_terminal(terminal: &mut Tui) -> anyhow::Result<()> {
 
 /// Returns `true` when the daemon was restarted on the way out so `run()`
 /// can tell the user once the terminal is back to normal.
+#[cfg(not(target_os = "windows"))]
 fn event_loop(terminal: &mut Tui, force_package_mode: bool) -> anyhow::Result<bool> {
     let mut app = App::new(force_package_mode);
     let mut last_general_refresh = std::time::Instant::now();
@@ -169,6 +206,7 @@ enum LoopControl {
     Quit,
 }
 
+#[cfg(not(target_os = "windows"))]
 fn dispatch_action(
     terminal: &mut Tui,
     app: &mut App,
@@ -240,6 +278,7 @@ fn dispatch_action(
 /// `src/cli/setup.rs`) — the download entry point is the top-level
 /// `setup --download --model <NAME>`. Passing the name positionally made
 /// clap reject the command before it did anything.
+#[cfg(not(target_os = "windows"))]
 fn run_setup_model(engine: &str, model: &str) -> Result<(), String> {
     let _ = engine;
     let status = std::process::Command::new("voxtype")
@@ -256,6 +295,7 @@ fn run_setup_model(engine: &str, model: &str) -> Result<(), String> {
 /// Best-effort `systemctl --user restart voxtype` after a binary swap or
 /// model download so the changes take effect immediately. Logs the outcome
 /// to the General switch-outcome banner so the user sees it on next focus.
+#[cfg(not(target_os = "windows"))]
 fn restart_voxtype_daemon(app: &mut App) {
     if let Err(error) = validate_saved_selection_for_restart() {
         eprintln!("Not restarting voxtype: {error}");
@@ -275,6 +315,7 @@ fn restart_voxtype_daemon(app: &mut App) {
 /// switch on a binary that supports both, a hotkey edit, ...) take effect
 /// without a manual `systemctl --user restart voxtype`. The decision logic
 /// lives in `app::should_restart_on_quit`; see its doc for the cases.
+#[cfg(not(target_os = "windows"))]
 fn restart_if_config_newer(app: &App) -> bool {
     let restart = app::should_restart_on_quit(
         crate::daemon_status::is_daemon_running(),
@@ -293,6 +334,7 @@ fn restart_if_config_newer(app: &App) -> bool {
     restart
 }
 
+#[cfg(not(target_os = "windows"))]
 fn validate_saved_selection_for_restart() -> Result<(), String> {
     let path = config_editor::tui_config_path().ok_or("Cannot determine config path")?;
     crate::model_selection::validate_saved_for_restart(&path)
@@ -304,6 +346,7 @@ fn validate_saved_selection_for_restart() -> Result<(), String> {
 /// - `d` discard: quit without saving.
 /// - `c` or `Esc` cancel: dismiss the prompt and stay in the TUI.
 /// - anything else is swallowed.
+#[cfg(not(target_os = "windows"))]
 fn handle_quit_prompt_key(app: &mut App, key: KeyEvent) -> Action {
     match key.code {
         KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Enter => {
@@ -323,6 +366,7 @@ fn handle_quit_prompt_key(app: &mut App, key: KeyEvent) -> Action {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn handle_global_key(app: &mut App, key: KeyEvent) -> Option<Action> {
     // While the active section is inline-editing a text field, swallow
     // global shortcuts so the user can type 'q', press Esc, etc. into the
@@ -380,6 +424,7 @@ fn handle_global_key(app: &mut App, key: KeyEvent) -> Option<Action> {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn handle_sidebar_key(app: &mut App, key: KeyEvent) -> Action {
     match key.code {
         KeyCode::Up | KeyCode::Char('k') => {
@@ -401,6 +446,7 @@ fn handle_sidebar_key(app: &mut App, key: KeyEvent) -> Action {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn handle_mouse(app: &mut App, mouse: MouseEvent) {
     // Ignore mouse input while help overlay is open or a text field is editing.
     if app.help_open || app.is_editing() {
@@ -429,6 +475,7 @@ fn handle_mouse(app: &mut App, mouse: MouseEvent) {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn handle_section_key(app: &mut App, key: KeyEvent) -> Action {
     match app.current_section {
         Section::General => general::handle_key(app, key),
@@ -447,6 +494,7 @@ fn handle_section_key(app: &mut App, key: KeyEvent) -> Action {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn draw(f: &mut Frame, app: &App) {
     // Reserve a row for the variant-mismatch banner when it's active. Slotting
     // it between the title and the sidebar/content split means it stays
@@ -488,6 +536,7 @@ fn draw(f: &mut Frame, app: &App) {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn render_quit_prompt(f: &mut Frame) {
     let area = f.area();
     let w = 60.min(area.width.saturating_sub(4));
@@ -528,6 +577,7 @@ fn render_quit_prompt(f: &mut Frame) {
     f.render_widget(Paragraph::new(lines), inner);
 }
 
+#[cfg(not(target_os = "windows"))]
 fn render_help_overlay(f: &mut Frame) {
     let area = f.area();
     // Centered modal: ~70% width, ~85% height, capped at 78x30.
@@ -597,6 +647,7 @@ fn render_help_overlay(f: &mut Frame) {
     f.render_widget(Paragraph::new(lines), inner);
 }
 
+#[cfg(not(target_os = "windows"))]
 fn render_title(f: &mut Frame, area: Rect) {
     // The version shown is the *daemon's*, not this TUI's. Someone editing
     // settings wants to know what will act on them, and after an upgrade
@@ -641,6 +692,7 @@ fn render_title(f: &mut Frame, area: Rect) {
 /// emoji-free, monochrome-bright style matches the existing TUI feedback
 /// banners (yellow accent, plain ASCII glyphs) so it renders the same in
 /// any palette.
+#[cfg(not(target_os = "windows"))]
 fn render_variant_mismatch_banner(f: &mut Frame, area: Rect, app: &App) {
     use crate::setup::variant_check::Remediation;
     let Some(m) = app.variant_mismatch.as_ref() else {
@@ -690,6 +742,7 @@ fn render_variant_mismatch_banner(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Paragraph::new(vec![line1, line2]), area);
 }
 
+#[cfg(not(target_os = "windows"))]
 fn render_footer(f: &mut Frame, area: Rect, app: &App) {
     // Global keymap shown in every state. Section forms add `s save · r revert`
     // when the right pane is focused on an editable section. General has
@@ -721,6 +774,7 @@ fn render_footer(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Paragraph::new(line), area);
 }
 
+#[cfg(not(target_os = "windows"))]
 fn render_section(f: &mut Frame, area: Rect, app: &App) {
     match app.current_section {
         Section::General => general::render(f, area, app),
@@ -739,6 +793,7 @@ fn render_section(f: &mut Frame, area: Rect, app: &App) {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn run_pkexec_switch(variant: crate::setup::binary::Variant) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {}", e))?;
     let status = std::process::Command::new("pkexec")

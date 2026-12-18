@@ -605,7 +605,10 @@ pub async fn run() -> anyhow::Result<()> {
             print_success("Config updated to use Parakeet engine");
         }
     } else {
+        #[cfg(feature = "whisper-local")]
         let model_filename = crate::transcribe::whisper::get_model_filename(&model);
+        #[cfg(not(feature = "whisper-local"))]
+        let model_filename = crate::transcribe::whisper_compat::get_model_filename(&model);
         let model_path = models_dir.join(&model_filename);
 
         if model_path.exists() {

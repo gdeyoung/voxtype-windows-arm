@@ -70,7 +70,7 @@ pub struct StreamingSession {
     typed_chars: usize,
     /// Most recent partial text (for status only; never typed).
     partial: String,
-    history_context: Option<crate::history::recorder::DeliveryContext>,
+    history_context: Option<crate::meeting_compat::DeliveryContext>,
     history_raw_finalized: String,
     history_raw_partial: String,
     output_error: Option<String>,
@@ -94,7 +94,7 @@ impl StreamingSession {
 
     pub fn with_history_context(
         mut self,
-        context: Option<crate::history::recorder::DeliveryContext>,
+        context: Option<crate::meeting_compat::DeliveryContext>,
     ) -> Self {
         self.history_context = context;
         self

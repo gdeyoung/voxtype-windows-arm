@@ -80,6 +80,7 @@ extern "C" fn sigill_handler(_sig: i32) {
         CPU_MEETS_V2.load(Ordering::Relaxed),
     );
 
+    #[cfg(unix)]
     unsafe {
         libc::write(
             libc::STDERR_FILENO,
@@ -87,6 +88,11 @@ extern "C" fn sigill_handler(_sig: i32) {
             msg.len(),
         );
         libc::_exit(1);
+    }
+    #[cfg(not(unix))]
+    {
+        eprintln!("{}", msg.to_string_lossy());
+        std::process::exit(1);
     }
 }
 

@@ -27,7 +27,17 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+#[cfg(unix)]
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+#[cfg(not(unix))]
+struct RecommendedWatcher;
+#[cfg(not(unix))]
+struct RecursiveMode;
+#[cfg(not(unix))]
+trait Watcher {
+    fn watch(&mut self, _path: &std::path::Path, _mode: RecursiveMode) -> std::io::Result<()> { Ok(()) }
+    fn unwatch(&mut self, _paths: &[std::path::Path]) -> std::io::Result<()> { Ok(()) }
+}
 use serde::Deserialize;
 
 use crate::osd::visual::{Color, Palette};
@@ -383,6 +393,7 @@ fn arm(tx: &mpsc::Sender<WatchMsg>, generation: u64, parents: &[PathBuf]) -> Opt
         tx: tx.clone(),
         generation,
     };
+    #[cfg(unix)]
     let mut watcher =
         match notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| {
             if res.is_ok() {
@@ -395,6 +406,8 @@ fn arm(tx: &mpsc::Sender<WatchMsg>, generation: u64, parents: &[PathBuf]) -> Opt
                 return None;
             }
         };
+    #[cfg(not(unix))]
+    let mut watcher = RecommendedWatcher;
 
     let mut watching = 0usize;
     for parent in parents {
