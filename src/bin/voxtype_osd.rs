@@ -120,9 +120,30 @@ fn main() -> ExitCode {
     // Hand off. exec replaces this process so the child inherits stdin,
     // stdout, stderr, signals, and process group cleanly. There's no return
     // path on success.
-    let err = Command::new(&path).args(&final_args).exec();
-    eprintln!("voxtype-osd: failed to exec '{}': {err}", path.display());
-    ExitCode::from(1)
+    #[cfg(not(target_os = "windows"))]
+    {
+        let err = Command::new(&path).args(&final_args).exec();
+        eprintln!("voxtype-osd: failed to exec '{}': {}", path.display(), err);
+        return ExitCode::from(1);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Windows has no exec; spawn and wait for the child
+        let mut child = Command::new(&path)
+            .args(&final_args)
+            .spawn()
+            .map_err(|e| {
+                eprintln!("voxtype-osd: failed to spawn '{}': {}", path.display(), e);
+                ExitCode::from(1)
+            })?;
+        let status = child.wait().unwrap_or_default();
+        return if status.success() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
+    }
+    unreachable!()
 }
 
 fn print_help() {

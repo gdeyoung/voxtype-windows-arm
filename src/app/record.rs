@@ -158,6 +158,26 @@ pub(crate) fn send_record_command(
             .map_err(|e| anyhow::anyhow!("Failed to write no_osd override: {}", e))?;
     }
 
+    // With --wait, clear a previous run's completion sidecar before signalling,
+    // so the wait below cannot mistake it for this recording's outcome.
+    let wait_target = match &action {
+        RecordAction::Stop {
+            wait: true,
+            wait_file,
+            ..
+        } => {
+            let path = resolve_wait_target(config, wait_file.as_deref()).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "--wait needs a transcript file: start the recording with --file, \
+                     set output.mode = \"file\", or pass --wait-file <PATH>"
+                )
+            })?;
+            let _ = std::fs::remove_file(result_sidecar_path(&path));
+            Some(path)
+        }
+        _ => None,
+    };
+
     // For toggle, we need to read current state to decide which signal to send
     #[cfg(not(target_os = "windows"))]
     {
@@ -200,26 +220,6 @@ pub(crate) fn send_record_command(
             }
         }
         RecordAction::Cancel => unreachable!(), // Handled above
-    };
-
-    // With --wait, clear a previous run's completion sidecar before signalling,
-    // so the wait below cannot mistake it for this recording's outcome.
-    let wait_target = match &action {
-        RecordAction::Stop {
-            wait: true,
-            wait_file,
-            ..
-        } => {
-            let path = resolve_wait_target(config, wait_file.as_deref()).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "--wait needs a transcript file: start the recording with --file, \
-                     set output.mode = \"file\", or pass --wait-file <PATH>"
-                )
-            })?;
-            let _ = std::fs::remove_file(result_sidecar_path(&path));
-            Some(path)
-        }
-        _ => None,
     };
 
     // Mark when this start was issued, so a `record cancel` that lands before
