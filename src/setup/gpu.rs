@@ -33,7 +33,7 @@ fn cross_platform_link(src: &std::path::Path, dst: &std::path::Path) -> std::io:
 }
 #[cfg(not(unix))]
 fn cross_platform_link(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-    std::fs::copy(src, dst)
+    std::fs::copy(src, dst).map(|_| ())
 }
 use std::time::{Duration, Instant};
 
@@ -878,10 +878,10 @@ fn enable_simple_mode() -> anyhow::Result<()> {
     }
 
     // Create symlink to vulkan
-    cross_platform_link(&vulkan_path, active_bin).map_err(|e| {
+    cross_platform_link(&vulkan_path, active_bin.as_ref()).map_err(|e| {
         // Try to restore on failure
         if native_path.exists() {
-            let _ = cross_platform_link(native_path, active_bin);
+            let _ = cross_platform_link(native_path, active_bin.as_ref());
         } else {
             let _ = fs::rename(VOXTYPE_CPU_BACKUP, active_bin);
         }
@@ -930,7 +930,7 @@ fn disable_simple_mode() -> anyhow::Result<()> {
 
     if use_native_layout {
         // New layout: create symlink to voxtype-native
-        cross_platform_link(native_path, active_bin).map_err(|e| {
+        cross_platform_link(native_path, active_bin.as_ref()).map_err(|e| {
             anyhow::anyhow!(
                 "Failed to create symlink (need sudo?): {}\n\
                  Try: sudo voxtype setup gpu --disable",

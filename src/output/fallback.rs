@@ -492,11 +492,14 @@ fn save_undelivered(dir: &Path, stamp: &str, text: &str, keep: usize) -> std::io
         n += 1;
     }
     let mut file = {
-        let opts = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true);
+        let mut o1 = std::fs::OpenOptions::new();
+        let o2 = o1.write(true);
+        let mut opts = o2.create_new(true);
         #[cfg(unix)]
-        let opts = opts.mode(0o600);
+        {
+            let with_mode = opts.mode(0o600);
+            opts = with_mode;
+        }
         opts.open(&path)?
     };
     file.write_all(text.as_bytes())?;

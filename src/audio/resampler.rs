@@ -52,24 +52,25 @@ impl StreamResampler {
             ));
         }
 
-        let inner = if from_rate == to_rate {
+        #[cfg(unix)]
+        let inner: Option<FftFixedIn<f32>> = if from_rate == to_rate {
             None
         } else {
-            #[cfg(unix)]
-            {
-                Some(
-                    FftFixedIn::<f32>::new(from_rate as usize, to_rate as usize, CHUNK, 1, 1).map_err(
-                        |e| format!("could not build resampler {from_rate} -> {to_rate}: {e}"),
-                    )?,
-                )
-            }
-            #[cfg(not(unix))]
-            {
-                None
-            }
+            Some(
+                FftFixedIn::<f32>::new(from_rate as usize, to_rate as usize, CHUNK, 1, 1).map_err(
+                    |e| format!("could not build resampler {from_rate} -> {to_rate}: {e}"),
+                )?,
+            )
+        };
+        #[cfg(not(unix))]
+        let inner: Option<()> = if from_rate == to_rate {
+            None
+        } else {
+            None
         };
 
         Ok(Self {
+            #[cfg(unix)]
             inner,
             pending: Vec::with_capacity(CHUNK * 2),
             from_rate,

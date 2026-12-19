@@ -183,7 +183,7 @@ fn copy_to_clipboard(text: &str) -> Result<(), OutputError> {
             OutputError::InjectionFailed(format!("OpenClipboard failed: {e}"))
         })?;
         let _ = EmptyClipboard();
-        if SetClipboardData(windows::Win32::System::Ole::CF_UNICODETEXT, windows::Win32::Foundation::HANDLE(hmem.0)).is_err() {
+        if SetClipboardData(windows::Win32::System::Ole::CF_UNICODETEXT.0 as u32, windows::Win32::Foundation::HANDLE(hmem.0)).is_err() {
             let _ = CloseClipboard();
             return Err(OutputError::InjectionFailed("SetClipboardData failed".into()));
         }

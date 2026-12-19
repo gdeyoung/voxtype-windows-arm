@@ -5,12 +5,6 @@ operable program or batch file.
 ** Copyright (c) 2025 Microsoft Corporation
 **********************************************************************
 [vcvarsall.bat] Environment initialized for: 'arm64'
-    Checking chrono v0.4.43
-    Checking toml_edit v0.22.27
-    Checking chrono-tz v0.10.4
-    Checking icalendar v0.16.17
-    Checking toml v0.8.23
-    Checking rrule v0.14.0
     Checking voxtype v1.3.2 (C:\Users\gregd\AI\voxtype)
 warning: unused import: `crate::config::AudioConfig`
   --> src\audio\dual_capture.rs:16:5
@@ -74,954 +68,155 @@ warning: unused import: `std::time::Duration`
 76 | use std::time::Duration;
    |     ^^^^^^^^^^^^^^^^^^^
 
-error[E0277]: the size for values of type `[u8]` cannot be known at compilation time
-  --> src\osd\theme.rs:39:36
+warning: unused variable: `inner`
+  --> src\audio\resampler.rs:66:13
    |
-39 |     fn unwatch(&mut self, _paths: &[std::path::Path]) -> std::io::Result<()> { Ok(()) }
-   |                                    ^^^^^^^^^^^^^^^^^ doesn't have a size known at compile-time
+66 |         let inner: Option<()> = if from_rate == to_rate {
+   |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_inner`
    |
-   = help: within `std::path::Path`, the trait `Sized` is not implemented for `[u8]`
-note: required because it appears within the type `std::path::Path`
-  --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std\src\path.rs:2357:11
-   = note: slice and array elements must have `Sized` type
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
 
-error[E0061]: this function takes 4 arguments but 5 arguments were supplied
-    --> src\daemon.rs:2370:24
+warning: unused variable: `engine`
+    --> src\daemon.rs:1773:44
      |
-2370 |         let delivery = deliver_to_file_observed(path, text, cfg, &fallback, context.as_ref()).await;
-     |                        ^^^^^^^^^^^^^^^^^^^^^^^^                             ---------------- unexpected argument #5 of type `std::option::Option<&DeliveryContext>`
-     |
-note: function defined here
-    --> src\daemon.rs:1144:14
-     |
-1144 | pub async fn deliver_to_file_observed(
-     |              ^^^^^^^^^^^^^^^^^^^^^^^^
-help: remove the extra argument
-     |
-2370 -         let delivery = deliver_to_file_observed(path, text, cfg, &fallback, context.as_ref()).await;
-2370 +         let delivery = deliver_to_file_observed(path, text, cfg, &fallback).await;
-     |
-
-error[E0004]: non-exhaustive patterns: `Ok(_)` not covered
-    --> src\daemon.rs:2714:19
-     |
-2714 |             match capture.stop().await {
-     |                   ^^^^^^^^^^^^^^^^^^^^ pattern `Ok(_)` not covered
-     |
-note: `std::result::Result<Vec<f32>, AudioError>` defined here
-    --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\result.rs:558:0
-    ::: /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\result.rs:562:4
-     |
-     = note: not covered
-     = note: the matched value is of type `std::result::Result<Vec<f32>, AudioError>`
-help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown
-     |
-2722 ~                 Err(error) => tracing::warn!("Streaming capture stop failed: {}", error),
-2723 ~                 Ok(_) => todo!(),
-     |
-
-error[E0599]: no method named `history_eager_transcriber_metadata` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:3188:26
-     |
-3188 |                     self.history_eager_transcriber_metadata(engine.as_ref());
-     |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0599]: no method named `history_transcriber_metadata` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:3190:26
-     |
-3190 |                     self.history_transcriber_metadata(engine.as_ref());
-     |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0599]: no method named `history_transcriber_metadata` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:3257:22
-     |
-3257 |                 self.history_transcriber_metadata(engine.as_ref());
-     |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0599]: no method named `history_transcriber_metadata` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:3327:18
-     |
-3327 |             self.history_transcriber_metadata(engine.as_ref());
-     |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0609]: no field `meeting_daemon` on type `&mut Daemon`
-    --> src\daemon.rs:5259:44
-     |
-5259 |         if let Some(ref mut daemon) = self.meeting_daemon {
-     |                                            ^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_error_notified` on type `&mut Daemon`
-    --> src\daemon.rs:5268:40
-     |
-5268 |         if std::mem::replace(&mut self.meeting_error_notified, true) {
-     |                                        ^^^^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_daemon` on type `&mut Daemon`
-    --> src\daemon.rs:5480:55
-     |
-5480 |         let (chunk_error, track_changes) = match self.meeting_daemon {
-     |                                                       ^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0277]: the size for values of type `str` cannot be known at compilation time
-    --> src\daemon.rs:5487:21
-     |
-5487 |         if let Some(error) = chunk_error {
-     |                     ^^^^^ doesn't have a size known at compile-time
-     |
-     = help: the trait `Sized` is not implemented for `str`
-     = note: all local variables must have a statically known size
-
-error[E0277]: the size for values of type `str` cannot be known at compilation time
-    --> src\daemon.rs:5487:16
-     |
-5487 |         if let Some(error) = chunk_error {
-     |                ^^^^^^^^^^^ doesn't have a size known at compile-time
-     |
-     = help: the trait `Sized` is not implemented for `str`
-note: required by a bound in `Some`
-    --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\option.rs:606:4
-
-error[E0599]: no method named `on_track_changes` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:5491:18
-     |
-5491 |             self.on_track_changes(track_changes).await;
-     |                  ^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0599]: no method named `history_eager_transcriber_metadata` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:5789:26
-     |
-5789 |                     self.history_eager_transcriber_metadata(transcriber.as_ref());
-     |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0599]: no method named `history_eager_transcriber_metadata` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:5834:14
-     |
-5834 |         self.history_eager_transcriber_metadata(transcriber.as_ref());
-     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0599]: no method named `history_transcriber_metadata` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:6051:18
-     |
-6051 |             self.history_transcriber_metadata(engine.as_ref());
-     |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0609]: no field `meeting_event_rx` on type `&mut Daemon`
-    --> src\daemon.rs:8220:28
-     |
-8220 |                 }, if self.meeting_event_rx.is_some() => {
-     |                            ^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_announce_rx` on type `&mut Daemon`
-    --> src\daemon.rs:8293:28
-     |
-8293 |                 }, if self.meeting_announce_rx.is_some() => {
-     |                            ^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_event_rx` on type `&mut Daemon`
-    --> src\daemon.rs:8216:32
-     |
-8216 |                     match self.meeting_event_rx.as_mut() {
-     |                                ^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_announce_rx` on type `&mut Daemon`
-    --> src\daemon.rs:8289:32
-     |
-8289 |                     match self.meeting_announce_rx.as_mut() {
-     |                                ^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0599]: no method named `handle_meeting_triggers` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8159:26
-     |
-8159 |                     self.handle_meeting_triggers().await;
-     |                          ^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0599]: no method named `handle_meeting_triggers` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8169:29
-     |
-8169 |                     if self.handle_meeting_triggers().await {
-     |                             ^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0609]: no field `meeting_audio_capture` on type `&mut Daemon`
-    --> src\daemon.rs:8174:57
-     |
-8174 |                     if let Some(ref mut capture) = self.meeting_audio_capture {
-     |                                                         ^^^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_aec_liveness` on type `&mut Daemon`
-    --> src\daemon.rs:8177:30
-     |
-8177 | ...                   .meeting_aec_liveness
-     |                        ^^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_mic_buffer` on type `&mut Daemon`
-    --> src\daemon.rs:8180:30
-     |
-8180 |                         self.meeting_mic_buffer.extend(dual_samples.mic);
-     |                              ^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_loopback_buffer` on type `&mut Daemon`
-    --> src\daemon.rs:8181:30
-     |
-8181 |                         self.meeting_loopback_buffer.extend(dual_samples.loopback);
-     |                              ^^^^^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_aec_liveness` on type `&mut Daemon`
-    --> src\daemon.rs:8184:38
-     |
-8184 | ...                   self.meeting_aec_liveness = None;
-     |                            ^^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0599]: no method named `leave_silent_echo_canceller` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8187:38
-     |
-8187 | ...                   self.leave_silent_echo_canceller().await;
-     |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0599]: no method named `process_buffered_meeting_audio` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8192:30
-     |
-8192 |                         self.process_buffered_meeting_audio(false).await;
-     |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0609]: no field `meeting_daemon` on type `&mut Daemon`
-    --> src\daemon.rs:8197:56
-     |
-8197 |                         if let Some(ref daemon) = self.meeting_daemon {
-     |                                                        ^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0599]: no method named `stop_meeting` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8205:58
-     |
-8205 | ...                   if let Err(e) = self.stop_meeting().await {
-     |                                            ^^^^^^^^^^^^
-     |
-help: there is a method `stop_meeting_levels` with a similar name
-     |
-8205 |                                     if let Err(e) = self.stop_meeting_levels().await {
-     |                                                                      +++++++
-
-error[E0599]: no variant, associated function, or constant named `Paused` found for enum `MeetingEvent` in the current scope
-    --> src\daemon.rs:8257:60
-     |
-8257 |                         Some(meeting_compat::MeetingEvent::Paused) => {
-     |                                                            ^^^^^^ variant, associated function, or constant not found in `MeetingEvent`
-     |
-    ::: src\meeting_compat.rs:21:1
-     |
-  21 | pub enum MeetingEvent {
-     | --------------------- variant, associated function, or constant `Paused` not found for this enum
-
-error[E0599]: no variant, associated function, or constant named `Resumed` found for enum `MeetingEvent` in the current scope
-    --> src\daemon.rs:8262:60
-     |
-8262 |                         Some(meeting_compat::MeetingEvent::Resumed) => {
-     |                                                            ^^^^^^^ variant, associated function, or constant not found in `MeetingEvent`
-     |
-    ::: src\meeting_compat.rs:21:1
-     |
-  21 | pub enum MeetingEvent {
-     | --------------------- variant, associated function, or constant `Resumed` not found for this enum
-
-error[E0599]: no variant named `Stopped` found for enum `MeetingEvent`
-    --> src\daemon.rs:8267:60
-     |
-8267 |                         Some(meeting_compat::MeetingEvent::Stopped { meeting_id }) => {
-     |                                                            ^^^^^^^ variant not found in `MeetingEvent`
-     |
-    ::: src\meeting_compat.rs:21:1
-     |
-  21 | pub enum MeetingEvent {
-     | --------------------- variant `Stopped` not found here
-
-error[E0599]: no variant, associated function, or constant named `Error` found for enum `MeetingEvent` in the current scope
-    --> src\daemon.rs:8272:60
-     |
-8272 |                         Some(meeting_compat::MeetingEvent::Error(msg)) => {
-     |                                                            ^^^^^ variant, associated function, or constant not found in `MeetingEvent`
-     |
-    ::: src\meeting_compat.rs:21:1
-     |
-  21 | pub enum MeetingEvent {
-     | --------------------- variant, associated function, or constant `Error` not found for this enum
-
-error[E0599]: no method named `publish_meeting_chunk` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8241:34
-     |
-8241 | ...                   self.publish_meeting_chunk(chunk_id, &segments);
-     |                            ^^^^^^^^^^^^^^^^^^^^^
-     |
-help: there is a method `publish_meeting_rename` with a similar name
-     |
-8241 -                             self.publish_meeting_chunk(chunk_id, &segments);
-8241 +                             self.publish_meeting_rename(chunk_id, &segments);
-     |
-
-error[E0599]: no method named `publish_segment_updated` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8247:34
-     |
-8247 | ...                   self.publish_segment_updated(&segment);
-     |                            ^^^^^^^^^^^^^^^^^^^^^^^
-     |
-help: there is a method `publish_segment_deleted` with a similar name
-     |
-8247 -                             self.publish_segment_updated(&segment);
-8247 +                             self.publish_segment_deleted(&segment);
-     |
-
-error[E0609]: no field `meeting_event_hub` on type `&mut Daemon`
-    --> src\daemon.rs:8253:57
-     |
-8253 | ...                   if let Some(ref hub) = self.meeting_event_hub {
-     |                                                   ^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_event_hub` on type `&mut Daemon`
-    --> src\daemon.rs:8274:57
-     |
-8274 | ...                   if let Some(ref hub) = self.meeting_event_hub {
-     |                                                   ^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_event_rx` on type `&mut Daemon`
-    --> src\daemon.rs:8282:34
-     |
-8282 | ...                   self.meeting_event_rx = None;
-     |                            ^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0599]: no method named `on_announcement_update` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8295:46
-     |
-8295 |                         Some(update) => self.on_announcement_update(update),
-     |                                              ^^^^^^^^^^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0609]: no field `meeting_announce_rx` on type `&mut Daemon`
-    --> src\daemon.rs:8296:38
-     |
-8296 |                         None => self.meeting_announce_rx = None,
-     |                                      ^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_daemon` on type `&mut Daemon`
-    --> src\daemon.rs:8349:17
-     |
-8349 |         if self.meeting_daemon.is_some() {
-     |                 ^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0599]: no method named `stop_meeting` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:8351:26
-     |
-8351 |             let _ = self.stop_meeting().await;
-     |                          ^^^^^^^^^^^^
-     |
-help: there is a method `stop_meeting_levels` with a similar name
-     |
-8351 |             let _ = self.stop_meeting_levels().await;
-     |                                      +++++++
-
-error[E0609]: no field `meeting_state_file_path` on type `&mut Daemon`
-    --> src\daemon.rs:8363:38
-     |
-8363 |         if let Some(ref path) = self.meeting_state_file_path {
-     |                                      ^^^^^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_event_hub` on type `&mut Daemon`
-    --> src\daemon.rs:8381:37
-     |
-8381 |         if let Some(ref hub) = self.meeting_event_hub {
-     |                                     ^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0599]: no method named `capture` found for reference `&DeliveryContext` in the current scope
-   --> src\output\fallback.rs:553:21
-    |
-553 |             context.capture().await;
-    |                     ^^^^^^^ method not found in `&DeliveryContext`
-
-error[E0599]: no method named `capture` found for reference `&DeliveryContext` in the current scope
-   --> src\output\fallback.rs:557:21
-    |
-557 |             context.capture().await;
-    |                     ^^^^^^^ method not found in `&DeliveryContext`
-
-error[E0560]: struct `StreamResampler` has no field named `inner`
-  --> src\audio\resampler.rs:73:13
-   |
-73 |             inner,
-   |             ^^^^^ `StreamResampler` does not have this field
-   |
-   = note: all struct fields are already assigned
-
-error[E0308]: mismatched types
-   --> src\config\load.rs:378:13
-    |
-377 |         match crate::meeting_compat::parse_volume(&val) {
-    |               ----------------------------------------- this expression has type `f32`
-378 |             Ok(volume) => config.meeting.announcement_volume = volume,
-    |             ^^^^^^^^^^ expected `f32`, found `Result<_, _>`
-    |
-    = note: expected type `f32`
-               found enum `std::result::Result<_, _>`
-
-error[E0308]: mismatched types
-   --> src\config\load.rs:379:13
-    |
-377 |         match crate::meeting_compat::parse_volume(&val) {
-    |               ----------------------------------------- this expression has type `f32`
-378 |             Ok(volume) => config.meeting.announcement_volume = volume,
-379 |             Err(e) => tracing::warn!("Ignoring VOXTYPE_MEETING_ANNOUNCEMENT_VOLUME: {}", e),
-    |             ^^^^^^ expected `f32`, found `Result<_, _>`
-    |
-    = note: expected type `f32`
-               found enum `std::result::Result<_, _>`
-
-error[E0599]: no method named `to_string_lossy` found for reference `&str` in the current scope
-  --> src\cpu.rs:94:29
-   |
-94 |         eprintln!("{}", msg.to_string_lossy());
-   |                             ^^^^^^^^^^^^^^^
-   |
-help: there is a method `to_string` with a similar name
-   |
-94 -         eprintln!("{}", msg.to_string_lossy());
-94 +         eprintln!("{}", msg.to_string());
-   |
-
-error[E0599]: no method named `history_commit` found for reference `&Daemon` in the current scope
-    --> src\daemon.rs:2061:22
-     |
-2061 |                 self.history_commit();
-     |                      ^^^^^^^^^^^^^^
-     |
-help: there is a method `history_context` with a similar name
-     |
-2061 -                 self.history_commit();
-2061 +                 self.history_context();
-     |
-
-error[E0599]: no method named `history_begin` found for mutable reference `&mut Daemon` in the current scope
-    --> src\daemon.rs:2116:14
-     |
-2116 |         self.history_begin(state);
-     |              ^^^^^^^^^^^^^ method not found in `&mut Daemon`
-
-error[E0609]: no field `meeting_hud` on type `&mut Daemon`
-    --> src\daemon.rs:4305:14
-     |
-4305 |         self.meeting_hud.rename_speaker(from, to);
-     |              ^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_event_hub` on type `&mut Daemon`
-    --> src\daemon.rs:4306:37
-     |
-4306 |         if let Some(ref hub) = self.meeting_event_hub {
-     |                                     ^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_hud` on type `&mut Daemon`
-    --> src\daemon.rs:4308:39
-     |
-4308 |             hub.update_snapshot(&self.meeting_hud);
-     |                                       ^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_hud` on type `&mut Daemon`
-    --> src\daemon.rs:4339:14
-     |
-4339 |         self.meeting_hud.remove_segment(segment_id);
-     |              ^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_event_hub` on type `&mut Daemon`
-    --> src\daemon.rs:4340:37
-     |
-4340 |         if let Some(ref hub) = self.meeting_event_hub {
-     |                                     ^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_hud` on type `&mut Daemon`
-    --> src\daemon.rs:4341:35
-     |
-4341 |             let meeting_id = self.meeting_hud.meeting_id.clone().unwrap_or_default();
-     |                                   ^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_hud` on type `&mut Daemon`
-    --> src\daemon.rs:4343:39
-     |
-4343 |             hub.update_snapshot(&self.meeting_hud);
-     |                                       ^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_levels` on type `&mut Daemon`
-    --> src\daemon.rs:4717:39
-     |
-4717 |         if let Some((task, _)) = self.meeting_levels.take() {
-     |                                       ^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_levels` on type `&Daemon`
-    --> src\daemon.rs:4724:42
-     |
-4724 |         if let Some((_, active)) = &self.meeting_levels {
-     |                                          ^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
+1773 |     fn history_transcriber_metadata(&self, engine: &dyn Transcriber) {
+     |                                            ^^^^^^ help: if this is intentional, prefix it with an underscore: `_engine`
 
-error[E0609]: no field `meeting_daemon` on type `&Daemon`
-    --> src\daemon.rs:5288:14
+warning: unused variable: `engine`
+    --> src\daemon.rs:1791:50
      |
-5288 |         self.meeting_daemon
-     |              ^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
-
-error[E0609]: no field `meeting_notices_shown` on type `&mut Daemon`
-    --> src\daemon.rs:5339:45
-     |
-5339 |         let notice = notice.filter(|n| self.meeting_notices_shown.insert(n.clone()));
-     |                                             ^^^^^^^^^^^^^^^^^^^^^ unknown field
-     |
-     = note: available fields are: `config`, `pending_language`, `start_request`, `config_path`, `state_file_path` ... and 43 others
+1791 |     fn history_eager_transcriber_metadata(&self, engine: &dyn Transcriber) {
+     |                                                  ^^^^^^ help: if this is intentional, prefix it with an underscore: `_engine`
 
-error[E0308]: mismatched types
-   --> src\hotkey_windows.rs:148:26
-    |
-148 |                     Some(proc),
-    |                     ---- ^^^^ incorrect number of function parameters
-    |                     |
-    |                     arguments to this enum variant are incorrect
-    |
-    = note: expected fn pointer `unsafe extern "system" fn(i32, WPARAM, LPARAM) -> LRESULT`
-                  found fn item `extern "system" fn(i32, WPARAM, LPARAM, *mut c_void) -> LRESULT {proc}`
-help: the type constructed contains `extern "system" fn(i32, WPARAM, LPARAM, *mut c_void) -> LRESULT {proc}` due to the type of the argument passed
-   --> src\hotkey_windows.rs:148:21
-    |
-148 |                     Some(proc),
-    |                     ^^^^^----^
-    |                          |
-    |                          this argument influences the type of `Some`
-note: tuple variant defined here
-   --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\option.rs:606:4
-
-error[E0308]: mismatched types
-    --> src\hotkey_windows.rs:158:56
-     |
- 158 |                         let got = unsafe { GetMessageW(Some(&mut msg), None, 0, 0) };
-     |                                            ----------- ^^^^^^^^^^^^^^ expected `*mut MSG`, found `Option<&mut MSG>`
-     |                                            |
-     |                                            arguments to this function are incorrect
+warning: unused variable: `state`
+    --> src\daemon.rs:1813:29
      |
-     = note: expected raw pointer `*mut MSG`
-                       found enum `std::option::Option<&mut MSG>`
-note: function defined here
-    --> C:\Users\gregd\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:1360:15
-     |
-1360 | pub unsafe fn GetMessageW<P0>(lpmsg: *mut MSG, hwnd: P0, wmsgfiltermin: u32, wmsgfiltermax: u32) -> super::super::Foundation::BOOL
-     |               ^^^^^^^^^^^
-
-error[E0308]: mismatched types
-   --> src\hotkey_windows.rs:101:44
-    |
-101 |                         let is_down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
-    |                                            ^^^^^^^^^^ expected `usize`, found `u32`
-
-error[E0277]: can't compare `usize` with `u32`
-   --> src\hotkey_windows.rs:101:41
-    |
-101 |                         let is_down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
-    |                                         ^^ no implementation for `usize == u32`
-    |
-    = help: the trait `PartialEq<u32>` is not implemented for `usize`
-help: `usize` implements trait `PartialEq<Rhs>`
-   --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\cmp.rs:2174:12
-    |
-    = note: `PartialEq`
-   ::: /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\cmp.rs:2186:5
-    |
-    = note: in this macro invocation
-    |
-   ::: C:\Users\gregd\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.149\src\value\partial_eq.rs:76:13
-    |
- 76 |               impl PartialEq<Value> for $ty {
-    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `PartialEq<serde_json::Value>`
-...
- 97 | / partialeq_numeric! {
- 98 | |     eq_i64[i8 i16 i32 i64 isize]
- 99 | |     eq_u64[u8 u16 u32 u64 usize]
-100 | |     eq_f32[f32]
-101 | |     eq_f64[f64]
-102 | |     eq_bool[bool]
-103 | | }
-    | |_- in this macro invocation
-    = note: this error originates in the macro `impl_partial_eq_for_primitive` which comes from the expansion of the macro `partialeq_numeric` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0308]: mismatched types
-   --> src\hotkey_windows.rs:101:63
-    |
-101 |                         let is_down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
-    |                                                               ^^^^^^^^^^^^^ expected `usize`, found `u32`
-
-error[E0277]: can't compare `usize` with `u32`
-   --> src\hotkey_windows.rs:101:60
-    |
-101 |                         let is_down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
-    |                                                            ^^ no implementation for `usize == u32`
-    |
-    = help: the trait `PartialEq<u32>` is not implemented for `usize`
-help: `usize` implements trait `PartialEq<Rhs>`
-   --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\cmp.rs:2174:12
-    |
-    = note: `PartialEq`
-   ::: /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\cmp.rs:2186:5
-    |
-    = note: in this macro invocation
-    |
-   ::: C:\Users\gregd\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.149\src\value\partial_eq.rs:76:13
-    |
- 76 |               impl PartialEq<Value> for $ty {
-    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `PartialEq<serde_json::Value>`
-...
- 97 | / partialeq_numeric! {
- 98 | |     eq_i64[i8 i16 i32 i64 isize]
- 99 | |     eq_u64[u8 u16 u32 u64 usize]
-100 | |     eq_f32[f32]
-101 | |     eq_f64[f64]
-102 | |     eq_bool[bool]
-103 | | }
-    | |_- in this macro invocation
-    = note: this error originates in the macro `impl_partial_eq_for_primitive` which comes from the expansion of the macro `partialeq_numeric` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0308]: mismatched types
-   --> src\hotkey_windows.rs:104:38
-    |
-104 | ...                   if vk == cx && is_down {
-    |                                ^^ expected `u32`, found `u16`
-
-error[E0277]: can't compare `u32` with `u16`
-   --> src\hotkey_windows.rs:104:35
-    |
-104 | ...                   if vk == cx && is_down {
-    |                             ^^ no implementation for `u32 == u16`
-    |
-    = help: the trait `PartialEq<u16>` is not implemented for `u32`
-help: `u32` implements trait `PartialEq<Rhs>`
-   --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\cmp.rs:2174:12
-    |
-    = note: `PartialEq`
-   ::: /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\cmp.rs:2186:5
-    |
-    = note: in this macro invocation
-    |
-   ::: C:\Users\gregd\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.149\src\value\partial_eq.rs:76:13
-    |
- 76 |               impl PartialEq<Value> for $ty {
-    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `PartialEq<serde_json::Value>`
-...
- 97 | / partialeq_numeric! {
- 98 | |     eq_i64[i8 i16 i32 i64 isize]
- 99 | |     eq_u64[u8 u16 u32 u64 usize]
-100 | |     eq_f32[f32]
-101 | |     eq_f64[f64]
-102 | |     eq_bool[bool]
-103 | | }
-    | |_- in this macro invocation
-    = note: this error originates in the macro `impl_partial_eq_for_primitive` which comes from the expansion of the macro `partialeq_numeric` (in Nightly builds, run with -Z macro-backtrace for more info)
+1813 |     fn history_begin(&self, state: &State) {
+     |                             ^^^^^ help: if this is intentional, prefix it with an underscore: `_state`
 
-error[E0308]: mismatched types
-   --> src\hotkey_windows.rs:108:34
-    |
-108 |                         if vk == st.target_vk {
-    |                                  ^^^^^^^^^^^^ expected `u32`, found `u16`
-
-error[E0277]: can't compare `u32` with `u16`
-   --> src\hotkey_windows.rs:108:31
-    |
-108 |                         if vk == st.target_vk {
-    |                               ^^ no implementation for `u32 == u16`
-    |
-    = help: the trait `PartialEq<u16>` is not implemented for `u32`
-help: `u32` implements trait `PartialEq<Rhs>`
-   --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\cmp.rs:2174:12
-    |
-    = note: `PartialEq`
-   ::: /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\cmp.rs:2186:5
-    |
-    = note: in this macro invocation
-    |
-   ::: C:\Users\gregd\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.149\src\value\partial_eq.rs:76:13
-    |
- 76 |               impl PartialEq<Value> for $ty {
-    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `PartialEq<serde_json::Value>`
-...
- 97 | / partialeq_numeric! {
- 98 | |     eq_i64[i8 i16 i32 i64 isize]
- 99 | |     eq_u64[u8 u16 u32 u64 usize]
-100 | |     eq_f32[f32]
-101 | |     eq_f64[f64]
-102 | |     eq_bool[bool]
-103 | | }
-    | |_- in this macro invocation
-    = note: this error originates in the macro `impl_partial_eq_for_primitive` which comes from the expansion of the macro `partialeq_numeric` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0599]: no method named `watch` found for struct `RecommendedWatcher` in the current scope
-   --> src\osd\theme.rs:414:34
-    |
- 33 | struct RecommendedWatcher;
-    | ------------------------- method `watch` not found for this struct
-...
-414 |         match guarded(|| watcher.watch(parent, RecursiveMode::NonRecursive)) {
-    |                                  ^^^^^ method not found in `RecommendedWatcher`
-    |
-    = help: items from traits can only be used if the trait is implemented and in scope
-note: `Watcher` defines an item `watch`, perhaps you need to implement it
-   --> src\osd\theme.rs:37:1
-    |
- 37 | trait Watcher {
-    | ^^^^^^^^^^^^^
-
-error[E0599]: no associated function or constant named `NonRecursive` found for struct `RecursiveMode` in the current scope
-   --> src\osd\theme.rs:414:63
-    |
- 35 | struct RecursiveMode;
-    | -------------------- associated function or constant `NonRecursive` not found for this struct
-...
-414 |         match guarded(|| watcher.watch(parent, RecursiveMode::NonRecursive)) {
-    |                                                               ^^^^^^^^^^^^ associated function or constant not found in `RecursiveMode`
-
-error[E0599]: no method named `unwatch` found for mutable reference `&mut RecommendedWatcher` in the current scope
-   --> src\osd\theme.rs:463:36
-    |
-463 |         let _ = guarded(|| watcher.unwatch(stale))?;
-    |                                    ^^^^^^^ method not found in `&mut RecommendedWatcher`
-    |
-    = help: items from traits can only be used if the trait is implemented and in scope
-note: `Watcher` defines an item `unwatch`, perhaps you need to implement it
-   --> src\osd\theme.rs:37:1
-    |
- 37 | trait Watcher {
-    | ^^^^^^^^^^^^^
-
-error[E0599]: no method named `watch` found for mutable reference `&mut RecommendedWatcher` in the current scope
-   --> src\osd\theme.rs:470:44
-    |
-470 |         if let Err(e) = guarded(|| watcher.watch(dir, RecursiveMode::NonRecursive))? {
-    |                                            ^^^^^ method not found in `&mut RecommendedWatcher`
-    |
-    = help: items from traits can only be used if the trait is implemented and in scope
-note: `Watcher` defines an item `watch`, perhaps you need to implement it
-   --> src\osd\theme.rs:37:1
-    |
- 37 | trait Watcher {
-    | ^^^^^^^^^^^^^
-
-error[E0599]: no associated function or constant named `NonRecursive` found for struct `RecursiveMode` in the current scope
-   --> src\osd\theme.rs:470:70
-    |
- 35 | struct RecursiveMode;
-    | -------------------- associated function or constant `NonRecursive` not found for this struct
-...
-470 |         if let Err(e) = guarded(|| watcher.watch(dir, RecursiveMode::NonRecursive))? {
-    |                                                                      ^^^^^^^^^^^^ associated function or constant not found in `RecursiveMode`
-
-error[E0308]: mismatched types
-   --> src\output\windows.rs:186:29
-    |
-186 |         if SetClipboardData(windows::Win32::System::Ole::CF_UNICODETEXT, windows::Win32::Foundation::HANDLE(hmem.0)).is_err() {
-    |            ---------------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `u32`, found `CLIPBOARD_FORMAT`
-    |            |
-    |            arguments to this function are incorrect
-    |
-note: function defined here
-   --> C:\Users\gregd\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\System\DataExchange\mod.rs:526:15
-    |
-526 | pub unsafe fn SetClipboardData<P0>(uformat: u32, hmem: P0) -> windows_core::Result<super::super::Foundation::HANDLE>
-    |               ^^^^^^^^^^^^^^^^
-
-error[E0308]: mismatched types
-  --> src\setup\gpu.rs:36:5
-   |
-35 | fn cross_platform_link(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-   |                                                                         ------------------- expected `std::result::Result<(), std::io::Error>` because of return type
-36 |     std::fs::copy(src, dst)
-   |     ^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<(), Error>`, found `Result<u64, Error>`
-   |
-   = note: expected enum `Result<(), _>`
-              found enum `Result<u64, _>`
-
-error[E0308]: mismatched types
-   --> src\setup\gpu.rs:881:39
-    |
-881 |     cross_platform_link(&vulkan_path, active_bin).map_err(|e| {
-    |     -------------------               ^^^^^^^^^^ expected `&Path`, found `&str`
-    |     |
-    |     arguments to this function are incorrect
-    |
-    = note: expected reference `&std::path::Path`
-               found reference `&str`
-note: function defined here
-   --> src\setup\gpu.rs:35:4
-    |
- 35 | fn cross_platform_link(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-    |    ^^^^^^^^^^^^^^^^^^^                        ---------------------
-
-error[E0308]: mismatched types
-   --> src\setup\gpu.rs:884:54
-    |
-884 |             let _ = cross_platform_link(native_path, active_bin);
-    |                     -------------------              ^^^^^^^^^^ expected `&Path`, found `&str`
-    |                     |
-    |                     arguments to this function are incorrect
-    |
-    = note: expected reference `&std::path::Path`
-               found reference `&str`
-note: function defined here
-   --> src\setup\gpu.rs:35:4
-    |
- 35 | fn cross_platform_link(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-    |    ^^^^^^^^^^^^^^^^^^^                        ---------------------
-
-error[E0308]: mismatched types
-   --> src\setup\gpu.rs:933:42
-    |
-933 |         cross_platform_link(native_path, active_bin).map_err(|e| {
-    |         -------------------              ^^^^^^^^^^ expected `&Path`, found `&str`
-    |         |
-    |         arguments to this function are incorrect
-    |
-    = note: expected reference `&std::path::Path`
-               found reference `&str`
-note: function defined here
-   --> src\setup\gpu.rs:35:4
-    |
- 35 | fn cross_platform_link(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-    |    ^^^^^^^^^^^^^^^^^^^                        ---------------------
-
-warning: unused variable: `meeting_state_file_path`
-    --> src\daemon.rs:1654:13
-     |
-1654 |         let meeting_state_file_path = if state_file_path.is_some() {
-     |             ^^^^^^^^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_meeting_state_file_path`
+warning: unused variable: `context`
+    --> src\daemon.rs:2339:13
      |
-     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+2339 |         let context = self.history_context();
+     |             ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
 
 warning: unused variable: `error`
-    --> src\daemon.rs:2871:26
+    --> src\daemon.rs:5689:21
      |
-2871 |         if let Some(Some(error)) = failure {
+5689 |         if let Some(error) = failure {
+     |                     ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
+
+warning: unused variable: `language`
+    --> src\daemon.rs:6223:29
+     |
+6223 |                         let language = active_transcriber
+     |                             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_language`
+
+warning: unused variable: `profile`
+    --> src\daemon.rs:6226:29
+     |
+6226 |                         let profile = profile_override.clone();
+     |                             ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_profile`
+
+warning: unused variable: `error`
+    --> src\daemon.rs:2846:26
+     |
+2846 |         if let Some(Some(error)) = failure {
      |                          ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
 
 warning: unused variable: `engine`
-    --> src\daemon.rs:2879:21
+    --> src\daemon.rs:2854:21
      |
-2879 |         if let Some(engine) = self.active_transcriber.take() {
+2854 |         if let Some(engine) = self.active_transcriber.take() {
      |                     ^^^^^^ help: if this is intentional, prefix it with an underscore: `_engine`
 
 warning: unused variable: `error`
-    --> src\daemon.rs:2914:33
+    --> src\daemon.rs:2889:33
      |
-2914 |                 let (fell_back, error) = match &delivery {
+2889 |                 let (fell_back, error) = match &delivery {
      |                                 ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
 
 warning: unused variable: `fallback_text`
-    --> src\daemon.rs:2919:21
+    --> src\daemon.rs:2894:21
      |
-2919 |                 let fallback_text =
+2894 |                 let fallback_text =
      |                     ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_fallback_text`
 
 warning: unused variable: `raw`
-    --> src\daemon.rs:2970:13
+    --> src\daemon.rs:2945:13
      |
-2970 |         let raw = streaming_session
+2945 |         let raw = streaming_session
      |             ^^^ help: if this is intentional, prefix it with an underscore: `_raw`
 
 warning: unused variable: `output_error`
-    --> src\daemon.rs:2974:13
+    --> src\daemon.rs:2949:13
      |
-2974 |         let output_error = streaming_session
+2949 |         let output_error = streaming_session
      |             ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_output_error`
 
 warning: unused variable: `delivery`
-    --> src\daemon.rs:2978:13
+    --> src\daemon.rs:2953:13
      |
-2978 |         let delivery = streaming_session
+2953 |         let delivery = streaming_session
      |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_delivery`
 
 warning: unused variable: `mode`
-    --> src\daemon.rs:2983:17
+    --> src\daemon.rs:2958:17
      |
-2983 |             let mode = format!("{:?}", self.config.output.mode).to_lowercase();
+2958 |             let mode = format!("{:?}", self.config.output.mode).to_lowercase();
      |                 ^^^^ help: if this is intentional, prefix it with an underscore: `_mode`
 
-warning: unused variable: `error`
-    --> src\daemon.rs:5664:21
+warning: unused variable: `loaded`
+    --> src\daemon.rs:3169:21
      |
-5664 |         if let Some(error) = failure {
-     |                     ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
+3169 |                 let loaded = engine.runtime_metadata();
+     |                     ^^^^^^ help: if this is intentional, prefix it with an underscore: `_loaded`
 
 warning: unused variable: `error`
-    --> src\daemon.rs:5707:21
+    --> src\daemon.rs:5646:21
      |
-5707 |         if let Some(error) = failure {
+5646 |         if let Some(error) = failure {
      |                     ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
 
-error[E0716]: temporary value dropped while borrowed
-   --> src\output\fallback.rs:495:20
+warning: unused variable: `from`
+    --> src\daemon.rs:8234:77
+     |
+8234 |                         Some(meeting_compat::MeetingEvent::SpeakerRenamed { from, to }) => {
+     |                                                                             ^^^^ help: try ignoring the field: `from: _`
+
+warning: unused variable: `to`
+    --> src\daemon.rs:8234:83
+     |
+8234 |                         Some(meeting_compat::MeetingEvent::SpeakerRenamed { from, to }) => {
+     |                                                                                   ^^ help: try ignoring the field: `to: _`
+
+warning: unused variable: `segment`
+    --> src\daemon.rs:8238:77
+     |
+8238 |                         Some(meeting_compat::MeetingEvent::SegmentUpdated { segment }) => {
+     |                                                                             ^^^^^^^ help: try ignoring the field: `segment: _`
+
+warning: unused variable: `segment_id`
+    --> src\daemon.rs:8242:77
+     |
+8242 |                         Some(meeting_compat::MeetingEvent::SegmentDeleted { segment_id }) => {
+     |                                                                             ^^^^^^^^^^ help: try ignoring the field: `segment_id: _`
+
+warning: unused variable: `notice`
+   --> src\osd\theme.rs:397:9
     |
-495 |         let opts = std::fs::OpenOptions::new()
-    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
-496 |             .write(true)
-497 |             .create_new(true);
-    |                              - temporary value is freed at the end of this statement
-...
-500 |         opts.open(&path)?
-    |         ---- borrow later used here
+397 |     let notice = DeathNotice {
+    |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_notice`
+
+warning: variable does not need to be mutable
+   --> src\output\fallback.rs:497:13
     |
-    = note: consider using a `let` binding to create a longer lived value
+497 |         let mut opts = o2.create_new(true);
+    |             ----^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
 
 warning: unused variable: `driver_order`
    --> src\output\mod.rs:461:21
@@ -1029,7 +224,327 @@ warning: unused variable: `driver_order`
 461 |                 let driver_order: &[OutputDriver] =
     |                     ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_driver_order`
 
-Some errors have detailed explanations: E0004, E0061, E0277, E0308, E0560, E0599, E0609, E0716.
-For more information about an error, try `rustc --explain E0004`.
-warning: `voxtype` (lib) generated 22 warnings
-error: could not compile `voxtype` (lib) due to 86 previous errors; 22 warnings emitted
+warning: constant `PAREC_NOT_FOUND` is never used
+   --> src\audio\dual_capture.rs:193:7
+    |
+193 | const PAREC_NOT_FOUND: &str = "parec not found";
+    |       ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated function `from_start_error` is never used
+   --> src\audio\dual_capture.rs:214:8
+    |
+213 | impl LoopbackIssue {
+    | ------------------ associated function in this implementation
+214 |     fn from_start_error(error: &AudioError) -> Self {
+    |        ^^^^^^^^^^^^^^^^
+
+warning: variant `Cpal` is never constructed
+   --> src\audio\dual_capture.rs:262:5
+    |
+260 | enum MicCapture {
+    |      ---------- variant in this enum
+261 |     /// The configured device, via cpal/ALSA
+262 |     Cpal(super::cpal_capture::CpalCapture),
+    |     ^^^^
+
+warning: fields `mic_capture` and `sample_counter` are never read
+   --> src\audio\dual_capture.rs:285:5
+    |
+283 | pub struct DualCapture {
+    |            ----------- fields in this struct
+284 |     /// Microphone capture
+285 |     mic_capture: MicCapture,
+    |     ^^^^^^^^^^^
+286 |     /// Sample counter for timestamps
+287 |     sample_counter: u64,
+    |     ^^^^^^^^^^^^^^
+
+warning: function `names` is never used
+   --> src\audio\echo_cancel.rs:742:4
+    |
+742 | fn names(pactl: &Path, kind: &str) -> Vec<String> {
+    |    ^^^^^
+
+warning: function `stop_stale` is never used
+   --> src\audio\echo_cancel.rs:794:4
+    |
+794 | fn stop_stale(_conf: &Path) -> usize {
+    |    ^^^^^^^^^^
+
+warning: fields `from_rate` and `to_rate` are never read
+  --> src\audio\resampler.rs:37:5
+   |
+32 | pub struct StreamResampler {
+   |            --------------- fields in this struct
+...
+37 |     from_rate: u32,
+   |     ^^^^^^^^^
+38 |     to_rate: u32,
+   |     ^^^^^^^
+
+warning: method `release` is never used
+  --> src\daemon.rs:44:8
+   |
+41 | impl InstanceLock {
+   | ----------------- method in this implementation
+...
+44 |     fn release(&mut self) -> std::result::Result<(), String> { Ok(()) }
+   |        ^^^^^^^
+
+warning: struct `MeetingStartTrigger` is never constructed
+   --> src\daemon.rs:704:8
+    |
+704 | struct MeetingStartTrigger {
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_trimmed_nonempty` is never used
+   --> src\daemon.rs:715:4
+    |
+715 | fn read_trimmed_nonempty(path: &std::path::Path) -> Option<String> {
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `ALLOWED_DIARIZATION_OVERRIDES` is never used
+   --> src\daemon.rs:735:7
+    |
+735 | const ALLOWED_DIARIZATION_OVERRIDES: &[&str] = &["simple", "ml", "hybrid"];
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `validate_diarization_override` is never used
+   --> src\daemon.rs:745:4
+    |
+745 | fn validate_diarization_override(value: String) -> Option<String> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_start` is never used
+   --> src\daemon.rs:759:4
+    |
+759 | fn check_meeting_start() -> Option<MeetingStartTrigger> {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `ack_meeting_start` is never used
+   --> src\daemon.rs:801:4
+    |
+801 | fn ack_meeting_start() {
+    |    ^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_stop` is never used
+   --> src\daemon.rs:806:4
+    |
+806 | fn check_meeting_stop() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_pause` is never used
+   --> src\daemon.rs:817:4
+    |
+817 | fn check_meeting_pause() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_resume` is never used
+   --> src\daemon.rs:828:4
+    |
+828 | fn check_meeting_resume() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_edit` is never used
+   --> src\daemon.rs:841:4
+    |
+841 | fn check_meeting_edit() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_notes` is never used
+   --> src\daemon.rs:846:4
+    |
+846 | fn check_meeting_notes() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `take_trigger` is never used
+   --> src\daemon.rs:881:4
+    |
+881 | fn take_trigger(name: &str) -> bool {
+    |    ^^^^^^^^^^^^
+
+warning: multiple fields are never read
+    --> src\daemon.rs:1292:5
+     |
+1259 | pub struct Daemon {
+     |            ------ fields in this struct
+...
+1292 |     meeting_hud: meeting_compat::MeetingHudState,
+     |     ^^^^^^^^^^^
+...
+1395 |     meeting_state_file_path: Option<PathBuf>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^
+...
+1400 |     meeting_soundcheck: Option<meeting_compat::Soundcheck>,
+     |     ^^^^^^^^^^^^^^^^^^
+1401 |     /// The meeting.sock level publisher and its "recording, not paused" flag.
+1402 |     meeting_levels: Option<(
+     |     ^^^^^^^^^^^^^^
+...
+1407 |     meeting_mic_buffer: Vec<f32>,
+     |     ^^^^^^^^^^^^^^^^^^
+1408 |     meeting_loopback_buffer: Vec<f32>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^
+...
+1413 |     meeting_announce_task: Option<tokio::task::JoinHandle<meeting_compat::announce::Status>>,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+1414 |     // When the meeting's capture started: zero on its transcript timeline
+1415 |     meeting_capture_started: Option<std::time::Instant>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^
+1416 |     // Missing-model notices already shown this run, so each pops up once
+1417 |     meeting_notices_shown: std::collections::HashSet<String>,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+...
+1428 |     meeting_echo_canceller: Option<audio::echo_cancel::EchoCanceller>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `stop_meeting_levels`, `set_meeting_levels_active`, `meeting_echo_path_in_use`, and `meeting_chunk_samples` are never used
+    --> src\daemon.rs:4693:8
+     |
+1486 | impl Daemon {
+     | ----------- methods in this implementation
+...
+4693 |     fn stop_meeting_levels(&mut self) {
+     |        ^^^^^^^^^^^^^^^^^^^
+...
+4700 |     fn set_meeting_levels_active(&self, on: bool) {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5277 |     fn meeting_echo_path_in_use(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5430 |     fn meeting_chunk_samples(&self) -> usize {
+     |        ^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `AbortOnDrop` is never constructed
+    --> src\daemon.rs:8434:8
+     |
+8434 | struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
+     |        ^^^^^^^^^^^
+
+warning: variant `Fs` is never constructed
+   --> src\osd\theme.rs:198:5
+    |
+197 | enum WatchMsg {
+    |      -------- variant in this enum
+198 |     Fs,
+    |     ^^
+
+warning: function `create_driver_output` is never used
+   --> src\output\mod.rs:340:4
+    |
+340 | fn create_driver_output(
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `CURRENCY` is never used
+  --> src\text\itn.rs:28:7
+   |
+28 | const CURRENCY: &[&str] = &[
+   |       ^^^^^^^^
+
+warning: constant `TIME_MARKERS` is never used
+  --> src\text\itn.rs:34:7
+   |
+34 | const TIME_MARKERS: &[&str] = &["am", "pm", "a.m.", "p.m.", "o'clock", "oclock"];
+   |       ^^^^^^^^^^^^
+
+warning: constant `UNITS` is never used
+  --> src\text\itn.rs:37:7
+   |
+37 | const UNITS: &[&str] = &[
+   |       ^^^^^
+
+warning: constant `NUMBER_WORDS` is never used
+  --> src\text\itn.rs:65:7
+   |
+65 | const NUMBER_WORDS: &[&str] = &[
+   |       ^^^^^^^^^^^^
+
+warning: constant `NEVER_ALONE` is never used
+   --> src\text\itn.rs:102:7
+    |
+102 | const NEVER_ALONE: &[&str] = &[
+    |       ^^^^^^^^^^^
+
+warning: function `set_of` is never used
+   --> src\text\itn.rs:107:4
+    |
+107 | fn set_of(words: &'static [&'static str]) -> HashSet<&'static str> {
+    |    ^^^^^^
+
+warning: function `number_words` is never used
+   --> src\text\itn.rs:111:4
+    |
+111 | fn number_words() -> &'static HashSet<&'static str> {
+    |    ^^^^^^^^^^^^
+
+warning: function `never_alone` is never used
+   --> src\text\itn.rs:116:4
+    |
+116 | fn never_alone() -> &'static HashSet<&'static str> {
+    |    ^^^^^^^^^^^
+
+warning: function `normalize_word` is never used
+   --> src\text\itn.rs:121:4
+    |
+121 | fn normalize_word(w: &str) -> String {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `has_quantity_trigger` is never used
+   --> src\text\itn.rs:127:4
+    |
+127 | fn has_quantity_trigger(sentence: &str) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `rewrite_is_safe` is never used
+   --> src\text\itn.rs:151:4
+    |
+151 | fn rewrite_is_safe(before: &[&str], after: &[&str]) -> bool {
+    |    ^^^^^^^^^^^^^^^
+
+warning: function `sentences` is never used
+   --> src\text\itn.rs:173:4
+    |
+173 | fn sentences(text: &str) -> Vec<&str> {
+    |    ^^^^^^^^^
+
+warning: function `despace_hyphenated_numbers` is never used
+   --> src\text\itn.rs:228:4
+    |
+228 | fn despace_hyphenated_numbers(sentence: &str) -> String {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `strip_leading_zero_hour` is never used
+   --> src\text\itn.rs:248:4
+    |
+248 | fn strip_leading_zero_hour(text: &str) -> String {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `fix_time_separator` is never used
+   --> src\text\itn.rs:259:4
+    |
+259 | fn fix_time_separator(text: &str) -> String {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `reconcile` is never used
+   --> src\text\itn.rs:304:4
+    |
+304 | fn reconcile(original: &str, converted: &str) -> String {
+    |    ^^^^^^^^^
+
+warning: enum `LoopControl` is never used
+   --> src\tui\mod.rs:207:6
+    |
+207 | enum LoopControl {
+    |      ^^^^^^^^^^^
+
+warning: function `resolve_whisper_vad_model_path` is never used
+   --> src\vad\mod.rs:186:4
+    |
+186 | fn resolve_whisper_vad_model_path(config: &crate::config::VadConfig) -> Result<PathBuf, VadError> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `voxtype` (lib) generated 78 warnings (run `cargo fix --lib -p voxtype` to apply 35 suggestions)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 30.48s

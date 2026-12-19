@@ -91,7 +91,7 @@ extern "C" fn sigill_handler(_sig: i32) {
     }
     #[cfg(not(unix))]
     {
-        eprintln!("{}", msg.to_string_lossy());
+        eprintln!("{}", msg);
         std::process::exit(1);
     }
 }

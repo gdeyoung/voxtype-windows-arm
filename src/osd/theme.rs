@@ -32,12 +32,17 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 #[cfg(not(unix))]
 struct RecommendedWatcher;
 #[cfg(not(unix))]
-struct RecursiveMode;
+enum RecursiveMode {
+    #[allow(dead_code)]
+    NonRecursive,
+}
 #[cfg(not(unix))]
 trait Watcher {
     fn watch(&mut self, _path: &std::path::Path, _mode: RecursiveMode) -> std::io::Result<()> { Ok(()) }
-    fn unwatch(&mut self, _paths: &[std::path::Path]) -> std::io::Result<()> { Ok(()) }
+    fn unwatch(&mut self, _paths: &[&std::path::Path]) -> std::io::Result<()> { Ok(()) }
 }
+#[cfg(not(unix))]
+impl Watcher for RecommendedWatcher {}
 use serde::Deserialize;
 
 use crate::osd::visual::{Color, Palette};
@@ -460,7 +465,8 @@ fn watch_theme_targets(
     old: &[PathBuf],
 ) -> Option<Vec<PathBuf>> {
     for stale in old {
-        let _ = guarded(|| watcher.unwatch(stale))?;
+        let path: &std::path::Path = stale.as_ref();
+        let _ = guarded(|| watcher.unwatch(&[path]))?;
     }
     let resolved: Vec<PathBuf> = parents
         .iter()

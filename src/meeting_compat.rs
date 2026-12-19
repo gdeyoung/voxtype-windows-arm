@@ -11,6 +11,13 @@ pub use crate::history::recorder::DeliveryContext;
 #[cfg(target_os = "windows")]
 #[derive(Debug, Default, Clone)]
 pub struct DeliveryContext;
+#[cfg(target_os = "windows")]
+impl DeliveryContext {
+    /// Windows stub — no-op capture (history is gated off).
+    pub fn capture(&self) -> impl std::future::Future<Output = ()> {
+        std::future::ready(())
+    }
+}
 
 /// Meeting event type. On non-Windows this is the real type from `meeting`;
 /// on Windows it's an empty stub (meeting is gated off).
@@ -27,6 +34,10 @@ pub enum MeetingEvent {
     SegmentDeleted { segment_id: u32 },
     SummaryUpdated { meeting_id: String },
     Started { meeting_id: String },
+    Paused,
+    Resumed,
+    Stopped { meeting_id: String },
+    Error(String),
 }
 
 /// Meeting segment type. On non-Windows this is the real type from `meeting`;
@@ -36,6 +47,68 @@ pub use crate::meeting::MeetingSegment;
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
 pub struct MeetingSegment;
+
+/// Windows stubs for meeting types used by ungated struct fields.
+#[cfg(target_os = "windows")]
+#[derive(Debug, Default, Clone)]
+pub struct MeetingEventHub;
+#[cfg(target_os = "windows")]
+impl MeetingEventHub {
+    pub fn publish_summary_updated(&self, _id: &str) {}
+    pub fn publish_segment_updated(&self, _seg: &MeetingSegment) {}
+    pub fn publish_segment_deleted(&self, _id: u32) {}
+    pub fn publish_meeting_rename(&self, _from: &str, _to: &str) {}
+    pub fn publish_chunk(&self, _id: u32, _segs: Vec<MeetingSegment>) {}
+    pub fn update_snapshot(&self, _hud: &MeetingHudState) {}
+    pub fn publish_error(&self, _msg: &str) {}
+}
+#[cfg(target_os = "windows")]
+#[derive(Debug, Default, Clone)]
+pub struct MeetingHudState;
+#[cfg(target_os = "windows")]
+impl MeetingHudState {
+    pub fn rename_speaker(&mut self, _from: &str, _to: &str) {}
+    pub fn remove_segment(&mut self, _id: u32) {}
+    pub fn set_title(&mut self, _title: &str) {}
+    pub fn set_status(&mut self, _status: &str) {}
+    pub fn add_segment(&mut self, _seg: MeetingSegment) {}
+}
+#[cfg(target_os = "windows")]
+#[derive(Debug, Default, Clone)]
+pub struct MeetingEventReceiver;
+#[cfg(target_os = "windows")]
+impl MeetingEventReceiver {
+    pub async fn recv(&mut self) -> Option<MeetingEvent> { None }
+}
+#[cfg(target_os = "windows")]
+pub mod announce {
+    #[derive(Debug, Default, Clone)]
+    pub struct Update;
+    #[derive(Debug, Default, Clone)]
+    pub struct Status;
+}
+/// Windows stub for the meeting daemon (meeting is gated off).
+#[cfg(target_os = "windows")]
+#[derive(Debug, Default)]
+pub struct MeetingDaemon;
+#[cfg(target_os = "windows")]
+impl MeetingDaemon {
+    pub fn take_track_changes(&mut self) -> Vec<MeetingSegment> { Vec::new() }
+    pub fn state(&self) -> MeetingState { MeetingState }
+    pub fn cleanup(&self) {}
+}
+/// Windows stub for the meeting daemon's state (meeting is gated off).
+#[cfg(target_os = "windows")]
+#[derive(Debug, Default, Clone)]
+pub struct MeetingState;
+#[cfg(target_os = "windows")]
+impl MeetingState {
+    pub fn is_active(&self) -> bool { false }
+}
+/// Windows stub for the sound check (meeting is gated off).
+#[cfg(target_os = "windows")]
+#[derive(Debug, Default)]
+pub struct Soundcheck;
 
 pub mod levels {
     #[cfg(not(target_os = "windows"))]
@@ -102,8 +175,8 @@ pub static VOICES: &[&str] = &[];
 #[cfg(not(target_os = "windows"))]
 pub use crate::meeting::announce::{parse_volume, DEFAULT_VOLUME};
 #[cfg(target_os = "windows")]
-pub fn parse_volume(_s: &str) -> f32 {
-    1.0
+pub fn parse_volume(s: &str) -> Result<f32, String> {
+    s.parse::<f32>().map_err(|e| e.to_string())
 }
 #[cfg(target_os = "windows")]
 pub const DEFAULT_VOLUME: f32 = 1.0;

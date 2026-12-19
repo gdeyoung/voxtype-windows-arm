@@ -84,20 +84,22 @@ impl HotkeyListener for WindowsHotkeyListener {
                 mode,
             });
             let state_ptr = Arc::new(hook_state);
+            static HOOK_STATE: std::sync::OnceLock<Arc<std::sync::Mutex<HookState>>> =
+                std::sync::OnceLock::new();
+            HOOK_STATE.set(state_ptr).ok();
 
-            extern "system" fn proc(
+            unsafe extern "system" fn proc(
                 ncode: i32,
                 wparam: WPARAM,
                 lparam: LPARAM,
-                userparam: *mut std::ffi::c_void,
             ) -> LRESULT {
                 if ncode == 0 {
-                    let state = unsafe { &*(userparam as *const std::sync::Mutex<HookState>) };
+                    let state = HOOK_STATE.get().unwrap();
                     if let Ok(mut st) = state.try_lock() {
                         let info: KBDLLHOOKSTRUCT =
-                            unsafe { std::mem::transmute(lparam.0) };
-                        let vk = info.vkCode;
-                        let w = wparam.0;
+                            unsafe { *(lparam.0 as *const KBDLLHOOKSTRUCT) };
+                        let vk = info.vkCode as u16;
+                        let w = wparam.0 as u32;
                         let is_down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
 
                         if let Some(cx) = st.cancel_vk {
@@ -139,7 +141,7 @@ impl HotkeyListener for WindowsHotkeyListener {
                         }
                     }
                 }
-                CallNextHookEx(None, ncode, wparam, lparam)
+                unsafe { CallNextHookEx(None, ncode, wparam, lparam) }
             }
 
             let hook = unsafe {
@@ -155,7 +157,7 @@ impl HotkeyListener for WindowsHotkeyListener {
                     let _ = state_ptr; // keep alive
                     let mut msg = MSG::default();
                     while running.load(Ordering::SeqCst) {
-                        let got = unsafe { GetMessageW(Some(&mut msg), None, 0, 0) };
+                        let got = unsafe { GetMessageW(&mut msg as *mut MSG, None, 0, 0) };
                         if got.0 == -1i32 || got.0 == 0i32 {
                             break;
                         }
