@@ -89,8 +89,19 @@ pub(crate) type Tui = Terminal<CrosstermBackend<Stdout>>;
 pub fn probe_audio_devices() {
     #[cfg(not(target_os = "windows"))]
     audio::print_input_devices();
+    // Windows: tui::audio is gated out (unix-only TUI deps), but the core
+    // cpal enumeration in crate::audio::devices is cross-platform. The
+    // subprocess watchdog exists for ALSA/PipeWire hangs; WASAPI probing
+    // doesn't need it, and the parent kills this child on timeout anyway.
     #[cfg(target_os = "windows")]
-    eprintln!("Audio device probing is not available on Windows.");
+    {
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        for name in crate::audio::devices::list_input_device_names() {
+            let _ = writeln!(out, "{}", name);
+        }
+        let _ = out.flush();
+    }
 }
 
 /// Launch the TUI.
