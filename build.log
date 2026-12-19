@@ -5,7 +5,7 @@ operable program or batch file.
 ** Copyright (c) 2025 Microsoft Corporation
 **********************************************************************
 [vcvarsall.bat] Environment initialized for: 'arm64'
-    Checking voxtype v1.3.2 (C:\Users\gregd\AI\voxtype)
+   Compiling voxtype v1.3.2 (C:\Users\gregd\AI\voxtype)
 warning: unused import: `crate::config::AudioConfig`
   --> src\audio\dual_capture.rs:16:5
    |
@@ -547,4 +547,4 @@ warning: function `resolve_whisper_vad_model_path` is never used
     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 warning: `voxtype` (lib) generated 78 warnings (run `cargo fix --lib -p voxtype` to apply 35 suggestions)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 30.48s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 8.80s
