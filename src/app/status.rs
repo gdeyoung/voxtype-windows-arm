@@ -123,7 +123,7 @@ pub(crate) async fn run_status(
     #[cfg(not(target_os = "windows"))]
     let (tx, rx) = channel::<notify::Result<notify::Event>>();
     #[cfg(target_os = "windows")]
-    let (_tx, rx) = channel::<()>();
+    let (_tx, rx) = channel::<notify::Result<notify::Event>>();
     #[cfg(not(target_os = "windows"))]
     let mut watcher = RecommendedWatcher::new(
         move |res| {
