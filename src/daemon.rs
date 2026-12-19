@@ -28,6 +28,8 @@ use crate::output::TextOutput;
 use crate::state::{ChunkResult, State};
 use crate::text::vocabulary::Vocabulary;
 use crate::text::TextProcessor;
+#[cfg(target_os = "windows")]
+use crate::meeting_compat;
 use crate::transcribe::{StreamHandle, StreamingEvent, Transcriber};
 #[cfg(unix)]
 use pidlock::Pidlock;
@@ -1484,6 +1486,17 @@ pub struct Daemon {
     dictation: std::sync::Mutex<Option<crate::history::recorder::Pending>>,
     #[cfg(not(target_os = "windows"))]
     history_maintenance: Option<tokio::task::JoinHandle<()>>,
+}
+
+/// Windows-only: dummy signal handler that never resolves, so the
+/// `select!` arms in `Daemon::run` compile without unix signal support.
+#[cfg(target_os = "windows")]
+pub struct DummySignal;
+#[cfg(target_os = "windows")]
+impl DummySignal {
+    fn recv(&mut self) -> impl std::future::Future<Output = Option<()>> {
+        std::future::pending()
+    }
 }
 
 impl Daemon {
@@ -4147,6 +4160,7 @@ impl Daemon {
     /// calendar), its storage already updated: bring the running meeting,
     #[cfg(not(target_os = "windows"))]
     /// its speaker names and the meeting view up to date.
+    #[cfg(not(target_os = "windows"))]
     async fn apply_retitle(&mut self, retitle: meeting::retitle::Retitle) {
         let live = self
             .meeting_daemon
@@ -4264,6 +4278,7 @@ impl Daemon {
         });
     }
 
+    #[cfg(not(target_os = "windows"))]
     /// Add a processed chunk to the HUD snapshot and stream it on meeting.sock.
     fn publish_meeting_chunk(&mut self, chunk_id: u32, segments: &[meeting::TranscriptSegment]) {
         // The live view shows [meeting] my_name for "You", like the saved
@@ -4295,6 +4310,7 @@ impl Daemon {
     }
 
     /// Replace a segment in the HUD snapshot and tell meeting.sock subscribers.
+    #[cfg(not(target_os = "windows"))]
     fn publish_segment_updated(&mut self, segment: &meeting::TranscriptSegment) {
         self.meeting_hud.update_segment(segment);
         if let Some(ref hub) = self.meeting_event_hub {
@@ -4305,8 +4321,8 @@ impl Daemon {
 
     /// Dictation's loaded transcriber, when a meeting configured as `meeting`
     /// can use it instead of loading its own copy.
-    fn resident_transcriber_for(&mut self, meeting: &Config) -> Option<Arc<dyn Transcriber>> {
     #[cfg(not(target_os = "windows"))]
+    fn resident_transcriber_for(&mut self, meeting: &Config) -> Option<Arc<dyn Transcriber>> {
         if !meeting::start::shares_dictation_transcriber(&self.config, meeting) {
             return None;
         }
@@ -4665,6 +4681,7 @@ impl Daemon {
 
     /// Keep a sound check's capture from piling up audio nobody records,
     /// and end it when its time is up.
+    #[cfg(not(target_os = "windows"))]
     async fn tick_soundcheck(&mut self) {
         let Some(sc) = self.meeting_soundcheck.as_mut() else {
             return;
@@ -4689,6 +4706,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(not(target_os = "windows"))]
     fn publish_soundcheck(&self, event: meeting::soundcheck::SoundcheckEvent) {
         if let Some(hub) = &self.meeting_event_hub {
             hub.publish_soundcheck(event);
@@ -4709,6 +4727,7 @@ impl Daemon {
     }
 
     /// Run the recording announcement beside the meeting that just started.
+    #[cfg(not(target_os = "windows"))]
     fn start_announcement(&mut self, clip: meeting::announce::Clip, volume: f32) {
         let runtime_dir = Config::runtime_dir();
         let _ = std::fs::remove_file(runtime_dir.join(meeting::announce::STATUS_FILE));
@@ -4720,8 +4739,8 @@ impl Daemon {
         self.meeting_announce_task = Some(tokio::spawn(runner.run(tx)));
     }
 
+    #[cfg(not(target_os = "windows"))]
     /// Stop an announcement still waiting for the call or playing.
-    fn end_announcement(&mut self) {
         if let Some(task) = self.meeting_announce_task.take() {
             // Dropping its players kills them, links and all.
             task.abort();
@@ -6843,9 +6862,11 @@ impl Daemon {
             std::fs::remove_file(Config::runtime_dir().join(crate::status_json::GGUF_STATUS_FILE));
 
         // Clean up any stale meeting command files
+        #[cfg(not(target_os = "windows"))]
         cleanup_meeting_files();
 
         // Mark any orphaned active meetings as completed
+        #[cfg(not(target_os = "windows"))]
         cleanup_stale_meetings(&self.config);
 
         // A predecessor's acceleration state describes a model this daemon
@@ -6857,31 +6878,23 @@ impl Daemon {
 
         // Set up signal handlers for external control
         #[cfg(unix)]
-        {
-            let mut sigusr1 = signal(SignalKind::user_defined1()).map_err(|e| {
-                crate::error::VoxtypeError::Config(format!("Failed to set up SIGUSR1 handler: {}", e))
-            })?;
-            let mut sigusr2 = signal(SignalKind::user_defined2()).map_err(|e| {
-                crate::error::VoxtypeError::Config(format!("Failed to set up SIGUSR2 handler: {}", e))
-            })?;
-            let mut sigterm = signal(SignalKind::terminate()).map_err(|e| {
-                crate::error::VoxtypeError::Config(format!("Failed to set up SIGTERM handler: {}", e))
-            })?;
-        }
+        let mut sigusr1 = signal(SignalKind::user_defined1()).map_err(|e| {
+            crate::error::VoxtypeError::Config(format!("Failed to set up SIGUSR1 handler: {}", e))
+        })?;
+        #[cfg(unix)]
+        let mut sigusr2 = signal(SignalKind::user_defined2()).map_err(|e| {
+            crate::error::VoxtypeError::Config(format!("Failed to set up SIGUSR2 handler: {}", e))
+        })?;
+        #[cfg(unix)]
+        let mut sigterm = signal(SignalKind::terminate()).map_err(|e| {
+            crate::error::VoxtypeError::Config(format!("Failed to set up SIGTERM handler: {}", e))
+        })?;
         #[cfg(not(unix))]
-        {
-            // On Windows, signal handlers are not available. Create dummy
-            // receivers that never resolve so the select! arms compile.
-            struct DummySignal;
-            impl DummySignal {
-                fn recv(&mut self) -> impl std::future::Future<Output = Option<()>> {
-                    std::future::pending()
-                }
-            }
-            let mut sigusr1 = DummySignal;
-            let mut sigusr2 = DummySignal;
-            let mut sigterm = DummySignal;
-        }
+        let mut sigusr1 = crate::daemon::DummySignal;
+        #[cfg(not(unix))]
+        let mut sigusr2 = crate::daemon::DummySignal;
+        #[cfg(not(unix))]
+        let mut sigterm = crate::daemon::DummySignal;
 
         // Ensure required directories exist
         Config::ensure_directories().map_err(|e| {
@@ -8400,7 +8413,10 @@ impl Daemon {
         // `_exit` skips stdio flushing. Rust's stderr is unbuffered so the
         // tracing output above is already out; anything that starts buffering
         // daemon output has to flush before reaching here.
+        #[cfg(unix)]
         unsafe { libc::_exit(0) };
+        #[cfg(not(unix))]
+        std::process::exit(0);
     }
 }
 

@@ -87,7 +87,10 @@ pub(crate) type Tui = Terminal<CrosstermBackend<Stdout>>;
 /// flag: print detected input devices and exit. See
 /// `audio::start_device_scan` for why this runs in its own process.
 pub fn probe_audio_devices() {
+    #[cfg(not(target_os = "windows"))]
     audio::print_input_devices();
+    #[cfg(target_os = "windows")]
+    eprintln!("Audio device probing is not available on Windows.");
 }
 
 /// Launch the TUI.

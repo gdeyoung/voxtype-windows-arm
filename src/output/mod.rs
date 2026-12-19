@@ -115,6 +115,12 @@ pub fn find_ydotool_socket() -> Option<PathBuf> {
     None
 }
 
+#[cfg(not(unix))]
+pub fn find_ydotool_socket() -> Option<PathBuf> {
+    // ydotool is a Linux tool; no socket on Windows.
+    None
+}
+
 /// `text` as the output methods receive it from [`deliver_with_fallback`].
 ///
 /// History records what was delivered, not what was about to be. Callers

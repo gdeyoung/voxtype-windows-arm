@@ -12,7 +12,6 @@
 
 use super::TextOutput;
 use crate::error::OutputError;
-#[cfg(unix)]
 use crate::output::find_ydotool_socket;
 use std::path::PathBuf;
 use std::process::Stdio;

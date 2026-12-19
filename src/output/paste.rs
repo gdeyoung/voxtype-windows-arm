@@ -16,7 +16,6 @@ use super::session::{detect, DisplaySession};
 use super::TextOutput;
 use crate::config::OutputDriver;
 use crate::error::OutputError;
-#[cfg(unix)]
 use crate::output::find_ydotool_socket;
 use crate::output::xclip::copy_to_x11_clipboard;
 use std::process::Stdio;
