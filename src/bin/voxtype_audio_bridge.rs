@@ -133,6 +133,7 @@ fn main() {
 /// Top-level connect / read / reconnect loop. Never returns under normal
 /// operation; exits only on a fatal stdout write error (caller closed the
 /// pipe).
+#[cfg(unix)]
 async fn run(socket_path: PathBuf, reconnect: Duration) -> anyhow::Result<()> {
     let started = Instant::now();
     // Tracks whether we've already emitted a `disconnected` status line
@@ -172,6 +173,7 @@ async fn run(socket_path: PathBuf, reconnect: Duration) -> anyhow::Result<()> {
 
 /// Read 16-byte frames from `stream` and emit one NDJSON line per frame.
 /// Returns when the stream ends (EOF, read error, or stdout write error).
+#[cfg(unix)]
 async fn stream_frames(mut stream: UnixStream, started: Instant) -> anyhow::Result<()> {
     let mut buf = [0u8; FRAME_BYTES];
     let stdout = io::stdout();

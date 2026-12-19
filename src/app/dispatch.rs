@@ -15,6 +15,7 @@ use super::config_set::{
 };
 use super::config_show::show_config;
 use super::info::run_info_command;
+#[cfg(not(target_os = "windows"))]
 use super::meeting::run_meeting_command;
 use super::record::send_record_command;
 use super::status::run_status;
@@ -604,15 +605,27 @@ pub(crate) async fn dispatch(
             send_record_command(&config, action, top_level_model.as_deref())?;
         }
 
+        #[cfg(not(target_os = "windows"))]
         Commands::Meeting {
             action: voxtype::MeetingAction::Suggest { dry_run, watch },
         } => {
             super::meeting::run_meeting_suggest(&config, cli.config.clone(), dry_run, watch)
                 .await?;
         }
+        #[cfg(target_os = "windows")]
+        Commands::Meeting {
+            action: voxtype::MeetingAction::Suggest { .. },
+        } => {
+            Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
+        }
 
+        #[cfg(not(target_os = "windows"))]
         Commands::Meeting { action } => {
             run_meeting_command(&config, action).await?;
+        }
+        #[cfg(target_os = "windows")]
+        Commands::Meeting { .. } => {
+            Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
         }
 
         #[cfg(not(target_os = "windows"))]

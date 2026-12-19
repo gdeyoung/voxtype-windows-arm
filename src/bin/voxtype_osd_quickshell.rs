@@ -238,6 +238,7 @@ fn print_help() {
 /// Spawn the theme-follower side process and hand qs the write end of its
 /// lifetime pipe. Best effort: every failure logs and returns, leaving the
 /// OSD launch untouched.
+#[cfg(unix)]
 fn spawn_theme_follower(
     runtime_style: &RuntimeOsdStyle,
     cli_style: Option<&str>,
@@ -302,6 +303,7 @@ fn spawn_theme_follower(
 /// Omarchy theme, re-resolve the style on each change, and rewrite the
 /// runtime JSON when the result differs. Exits when stdin hits EOF, which
 /// happens when the qs process holding our pipe's write end goes away.
+#[cfg(unix)]
 fn run_theme_follow(cli_style: Option<String>, config_path: Option<PathBuf>) -> ExitCode {
     // Detach from the launcher's session: a hotkey terminal closing must
     // not HUP us. Lifetime comes solely from the stdin pipe.
