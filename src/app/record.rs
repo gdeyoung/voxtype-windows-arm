@@ -160,7 +160,8 @@ pub(crate) fn send_record_command(
 
     // For toggle, we need to read current state to decide which signal to send
     #[cfg(not(target_os = "windows"))]
-    let signal: libc::c_int = match &action {
+    {
+        let signal: libc::c_int = match &action {
         RecordAction::Start { .. } => libc::SIGUSR1,
         RecordAction::Stop { .. } => libc::SIGUSR2,
         RecordAction::Toggle { .. } => {
@@ -239,6 +240,7 @@ pub(crate) fn send_record_command(
             "Failed to send signal to daemon: {}",
             std::io::Error::last_os_error()
         ));
+    }
     }
     #[cfg(target_os = "windows")]
     {
