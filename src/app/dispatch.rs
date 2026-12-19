@@ -25,8 +25,11 @@ use super::updates::check_for_updates;
 /// Check if running as root and warn for commands that don't need elevated privileges.
 /// Returns true if running as root.
 fn warn_if_root(command_name: &str) -> bool {
-    // SAFETY: getuid() is always safe to call
+    // SAFETY: getuid() is always safe to call (unix-only)
+    #[cfg(not(target_os = "windows"))]
     let is_root = unsafe { libc::getuid() } == 0;
+    #[cfg(target_os = "windows")]
+    let is_root = false;
     if is_root {
         eprintln!(
             "Warning: Running 'voxtype setup {}' as root is not recommended.",

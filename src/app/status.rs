@@ -97,6 +97,7 @@ pub(crate) async fn run_status(
     }
 
     // Follow mode: watch for changes using inotify
+    #[cfg(not(target_os = "windows"))]
     use notify::{Config as NotifyConfig, RecommendedWatcher, RecursiveMode, Watcher};
     use std::sync::mpsc::channel;
     use std::time::Duration;
@@ -120,6 +121,7 @@ pub(crate) async fn run_status(
 
     // Set up file watcher
     let (tx, rx) = channel();
+    #[cfg(not(target_os = "windows"))]
     let mut watcher = RecommendedWatcher::new(
         move |res| {
             let _ = tx.send(res);
@@ -128,12 +130,14 @@ pub(crate) async fn run_status(
     )?;
 
     // Watch the state file's parent directory (file may not exist yet)
+    #[cfg(not(target_os = "windows"))]
     if let Some(parent) = state_path.parent() {
         std::fs::create_dir_all(parent)?;
         watcher.watch(parent, RecursiveMode::NonRecursive)?;
     }
 
     // Also try to watch the file directly if it exists
+    #[cfg(not(target_os = "windows"))]
     if state_path.exists() {
         let _ = watcher.watch(&state_path, RecursiveMode::NonRecursive);
     }

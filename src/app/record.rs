@@ -159,6 +159,7 @@ pub(crate) fn send_record_command(
     }
 
     // For toggle, we need to read current state to decide which signal to send
+    #[cfg(not(target_os = "windows"))]
     let signal: libc::c_int = match &action {
         RecordAction::Start { .. } => libc::SIGUSR1,
         RecordAction::Stop { .. } => libc::SIGUSR2,
@@ -238,6 +239,27 @@ pub(crate) fn send_record_command(
             "Failed to send signal to daemon: {}",
             std::io::Error::last_os_error()
         ));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Windows: use file triggers instead of signals
+        let runtime_dir = config::Config::runtime_dir();
+        let trigger_file = match &action {
+            RecordAction::Start { .. } => "start",
+            RecordAction::Stop { .. } => "stop",
+            RecordAction::Toggle { .. } => {
+                let state_file = config.resolve_state_file();
+                let current = state_file
+                    .as_deref()
+                    .map(|p| std::fs::read_to_string(p).unwrap_or_default())
+                    .unwrap_or_default();
+                let active = current.trim() == "recording" || current.trim() == "streaming";
+                if active { "stop" } else { "start" }
+            }
+            RecordAction::Cancel => unreachable!(),
+        };
+        std::fs::write(runtime_dir.join(trigger_file), trigger_stamp())
+            .map_err(|e| anyhow::anyhow!("Failed to write {} file: {}", trigger_file, e))?;
     }
 
     if let Some(transcript) = wait_target {

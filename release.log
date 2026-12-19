@@ -1,0 +1,918 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+**********************************************************************
+** Visual Studio 2022 Developer Command Prompt v17.0
+** Copyright (c) 2025 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'arm64'
+warning: unused variable: `profile`
+  --> build.rs:38:9
+   |
+38 |     let profile = env::var("PROFILE").unwrap_or_default();
+   |         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_profile`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `voxtype` (build script) generated 1 warning
+warning: unused import: `crate::config::AudioConfig`
+  --> src\audio\dual_capture.rs:16:5
+   |
+16 | use crate::config::AudioConfig;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `std::process::Stdio`
+  --> src\audio\dual_capture.rs:18:5
+   |
+18 | use std::process::Stdio;
+   |     ^^^^^^^^^^^^^^^^^^^
+
+warning: unused imports: `Arc` and `Mutex`
+  --> src\audio\dual_capture.rs:19:17
+   |
+19 | use std::sync::{Arc, Mutex};
+   |                 ^^^  ^^^^^
+
+warning: unused import: `RwLock`
+  --> src\audio\levels.rs:58:22
+   |
+58 | use std::sync::{Arc, RwLock};
+   |                      ^^^^^^
+
+warning: unused import: `tokio::io::AsyncWriteExt`
+  --> src\audio\levels.rs:60:5
+   |
+60 | use tokio::io::AsyncWriteExt;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `self as hotkey`
+  --> src\daemon.rs:16:29
+   |
+16 | use crate::hotkey_windows::{self as hotkey, HotkeyEvent};
+   |                             ^^^^^^^^^^^^^^
+
+warning: unused import: `windows::Win32::UI::Input::KeyboardAndMouse::KEYBDINPUT`
+  --> src\hotkey_windows.rs:20:5
+   |
+20 | use windows::Win32::UI::Input::KeyboardAndMouse::KEYBDINPUT;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `UnhookWindowsHookEx`
+  --> src\hotkey_windows.rs:23:23
+   |
+23 |     TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN, MSG,
+   |                       ^^^^^^^^^^^^^^^^^^^
+
+warning: unused imports: `Stdout` and `self`
+  --> src\tui\mod.rs:75:15
+   |
+75 | use std::io::{self, Stdout};
+   |               ^^^^  ^^^^^^
+
+warning: unused import: `std::time::Duration`
+  --> src\tui\mod.rs:76:5
+   |
+76 | use std::time::Duration;
+   |     ^^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `inner`
+  --> src\audio\resampler.rs:66:13
+   |
+66 |         let inner: Option<()> = if from_rate == to_rate {
+   |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_inner`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `engine`
+    --> src\daemon.rs:1773:44
+     |
+1773 |     fn history_transcriber_metadata(&self, engine: &dyn Transcriber) {
+     |                                            ^^^^^^ help: if this is intentional, prefix it with an underscore: `_engine`
+
+warning: unused variable: `engine`
+    --> src\daemon.rs:1791:50
+     |
+1791 |     fn history_eager_transcriber_metadata(&self, engine: &dyn Transcriber) {
+     |                                                  ^^^^^^ help: if this is intentional, prefix it with an underscore: `_engine`
+
+warning: unused variable: `state`
+    --> src\daemon.rs:1813:29
+     |
+1813 |     fn history_begin(&self, state: &State) {
+     |                             ^^^^^ help: if this is intentional, prefix it with an underscore: `_state`
+
+warning: unused variable: `context`
+    --> src\daemon.rs:2339:13
+     |
+2339 |         let context = self.history_context();
+     |             ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `error`
+    --> src\daemon.rs:5689:21
+     |
+5689 |         if let Some(error) = failure {
+     |                     ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
+
+warning: unused variable: `language`
+    --> src\daemon.rs:6223:29
+     |
+6223 |                         let language = active_transcriber
+     |                             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_language`
+
+warning: unused variable: `profile`
+    --> src\daemon.rs:6226:29
+     |
+6226 |                         let profile = profile_override.clone();
+     |                             ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_profile`
+
+warning: unused variable: `error`
+    --> src\daemon.rs:2846:26
+     |
+2846 |         if let Some(Some(error)) = failure {
+     |                          ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
+
+warning: unused variable: `engine`
+    --> src\daemon.rs:2854:21
+     |
+2854 |         if let Some(engine) = self.active_transcriber.take() {
+     |                     ^^^^^^ help: if this is intentional, prefix it with an underscore: `_engine`
+
+warning: unused variable: `error`
+    --> src\daemon.rs:2889:33
+     |
+2889 |                 let (fell_back, error) = match &delivery {
+     |                                 ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
+
+warning: unused variable: `fallback_text`
+    --> src\daemon.rs:2894:21
+     |
+2894 |                 let fallback_text =
+     |                     ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_fallback_text`
+
+warning: unused variable: `raw`
+    --> src\daemon.rs:2945:13
+     |
+2945 |         let raw = streaming_session
+     |             ^^^ help: if this is intentional, prefix it with an underscore: `_raw`
+
+warning: unused variable: `output_error`
+    --> src\daemon.rs:2949:13
+     |
+2949 |         let output_error = streaming_session
+     |             ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_output_error`
+
+warning: unused variable: `delivery`
+    --> src\daemon.rs:2953:13
+     |
+2953 |         let delivery = streaming_session
+     |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_delivery`
+
+warning: unused variable: `mode`
+    --> src\daemon.rs:2958:17
+     |
+2958 |             let mode = format!("{:?}", self.config.output.mode).to_lowercase();
+     |                 ^^^^ help: if this is intentional, prefix it with an underscore: `_mode`
+
+warning: unused variable: `loaded`
+    --> src\daemon.rs:3169:21
+     |
+3169 |                 let loaded = engine.runtime_metadata();
+     |                     ^^^^^^ help: if this is intentional, prefix it with an underscore: `_loaded`
+
+warning: unused variable: `error`
+    --> src\daemon.rs:5646:21
+     |
+5646 |         if let Some(error) = failure {
+     |                     ^^^^^ help: if this is intentional, prefix it with an underscore: `_error`
+
+warning: unused variable: `from`
+    --> src\daemon.rs:8234:77
+     |
+8234 |                         Some(meeting_compat::MeetingEvent::SpeakerRenamed { from, to }) => {
+     |                                                                             ^^^^ help: try ignoring the field: `from: _`
+
+warning: unused variable: `to`
+    --> src\daemon.rs:8234:83
+     |
+8234 |                         Some(meeting_compat::MeetingEvent::SpeakerRenamed { from, to }) => {
+     |                                                                                   ^^ help: try ignoring the field: `to: _`
+
+warning: unused variable: `segment`
+    --> src\daemon.rs:8238:77
+     |
+8238 |                         Some(meeting_compat::MeetingEvent::SegmentUpdated { segment }) => {
+     |                                                                             ^^^^^^^ help: try ignoring the field: `segment: _`
+
+warning: unused variable: `segment_id`
+    --> src\daemon.rs:8242:77
+     |
+8242 |                         Some(meeting_compat::MeetingEvent::SegmentDeleted { segment_id }) => {
+     |                                                                             ^^^^^^^^^^ help: try ignoring the field: `segment_id: _`
+
+warning: unused variable: `notice`
+   --> src\osd\theme.rs:397:9
+    |
+397 |     let notice = DeathNotice {
+    |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_notice`
+
+warning: variable does not need to be mutable
+   --> src\output\fallback.rs:497:13
+    |
+497 |         let mut opts = o2.create_new(true);
+    |             ----^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `driver_order`
+   --> src\output\mod.rs:461:21
+    |
+461 |                 let driver_order: &[OutputDriver] =
+    |                     ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_driver_order`
+
+warning: constant `PAREC_NOT_FOUND` is never used
+   --> src\audio\dual_capture.rs:193:7
+    |
+193 | const PAREC_NOT_FOUND: &str = "parec not found";
+    |       ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated function `from_start_error` is never used
+   --> src\audio\dual_capture.rs:214:8
+    |
+213 | impl LoopbackIssue {
+    | ------------------ associated function in this implementation
+214 |     fn from_start_error(error: &AudioError) -> Self {
+    |        ^^^^^^^^^^^^^^^^
+
+warning: variant `Cpal` is never constructed
+   --> src\audio\dual_capture.rs:262:5
+    |
+260 | enum MicCapture {
+    |      ---------- variant in this enum
+261 |     /// The configured device, via cpal/ALSA
+262 |     Cpal(super::cpal_capture::CpalCapture),
+    |     ^^^^
+
+warning: fields `mic_capture` and `sample_counter` are never read
+   --> src\audio\dual_capture.rs:285:5
+    |
+283 | pub struct DualCapture {
+    |            ----------- fields in this struct
+284 |     /// Microphone capture
+285 |     mic_capture: MicCapture,
+    |     ^^^^^^^^^^^
+286 |     /// Sample counter for timestamps
+287 |     sample_counter: u64,
+    |     ^^^^^^^^^^^^^^
+
+warning: function `names` is never used
+   --> src\audio\echo_cancel.rs:742:4
+    |
+742 | fn names(pactl: &Path, kind: &str) -> Vec<String> {
+    |    ^^^^^
+
+warning: function `stop_stale` is never used
+   --> src\audio\echo_cancel.rs:794:4
+    |
+794 | fn stop_stale(_conf: &Path) -> usize {
+    |    ^^^^^^^^^^
+
+warning: fields `from_rate` and `to_rate` are never read
+  --> src\audio\resampler.rs:37:5
+   |
+32 | pub struct StreamResampler {
+   |            --------------- fields in this struct
+...
+37 |     from_rate: u32,
+   |     ^^^^^^^^^
+38 |     to_rate: u32,
+   |     ^^^^^^^
+
+warning: method `release` is never used
+  --> src\daemon.rs:44:8
+   |
+41 | impl InstanceLock {
+   | ----------------- method in this implementation
+...
+44 |     fn release(&mut self) -> std::result::Result<(), String> { Ok(()) }
+   |        ^^^^^^^
+
+warning: struct `MeetingStartTrigger` is never constructed
+   --> src\daemon.rs:704:8
+    |
+704 | struct MeetingStartTrigger {
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_trimmed_nonempty` is never used
+   --> src\daemon.rs:715:4
+    |
+715 | fn read_trimmed_nonempty(path: &std::path::Path) -> Option<String> {
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `ALLOWED_DIARIZATION_OVERRIDES` is never used
+   --> src\daemon.rs:735:7
+    |
+735 | const ALLOWED_DIARIZATION_OVERRIDES: &[&str] = &["simple", "ml", "hybrid"];
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `validate_diarization_override` is never used
+   --> src\daemon.rs:745:4
+    |
+745 | fn validate_diarization_override(value: String) -> Option<String> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_start` is never used
+   --> src\daemon.rs:759:4
+    |
+759 | fn check_meeting_start() -> Option<MeetingStartTrigger> {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `ack_meeting_start` is never used
+   --> src\daemon.rs:801:4
+    |
+801 | fn ack_meeting_start() {
+    |    ^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_stop` is never used
+   --> src\daemon.rs:806:4
+    |
+806 | fn check_meeting_stop() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_pause` is never used
+   --> src\daemon.rs:817:4
+    |
+817 | fn check_meeting_pause() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_resume` is never used
+   --> src\daemon.rs:828:4
+    |
+828 | fn check_meeting_resume() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_edit` is never used
+   --> src\daemon.rs:841:4
+    |
+841 | fn check_meeting_edit() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `check_meeting_notes` is never used
+   --> src\daemon.rs:846:4
+    |
+846 | fn check_meeting_notes() -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `take_trigger` is never used
+   --> src\daemon.rs:881:4
+    |
+881 | fn take_trigger(name: &str) -> bool {
+    |    ^^^^^^^^^^^^
+
+warning: multiple fields are never read
+    --> src\daemon.rs:1292:5
+     |
+1259 | pub struct Daemon {
+     |            ------ fields in this struct
+...
+1292 |     meeting_hud: meeting_compat::MeetingHudState,
+     |     ^^^^^^^^^^^
+...
+1395 |     meeting_state_file_path: Option<PathBuf>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^
+...
+1400 |     meeting_soundcheck: Option<meeting_compat::Soundcheck>,
+     |     ^^^^^^^^^^^^^^^^^^
+1401 |     /// The meeting.sock level publisher and its "recording, not paused" flag.
+1402 |     meeting_levels: Option<(
+     |     ^^^^^^^^^^^^^^
+...
+1407 |     meeting_mic_buffer: Vec<f32>,
+     |     ^^^^^^^^^^^^^^^^^^
+1408 |     meeting_loopback_buffer: Vec<f32>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^
+...
+1413 |     meeting_announce_task: Option<tokio::task::JoinHandle<meeting_compat::announce::Status>>,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+1414 |     // When the meeting's capture started: zero on its transcript timeline
+1415 |     meeting_capture_started: Option<std::time::Instant>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^
+1416 |     // Missing-model notices already shown this run, so each pops up once
+1417 |     meeting_notices_shown: std::collections::HashSet<String>,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+...
+1428 |     meeting_echo_canceller: Option<audio::echo_cancel::EchoCanceller>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `stop_meeting_levels`, `set_meeting_levels_active`, `meeting_echo_path_in_use`, and `meeting_chunk_samples` are never used
+    --> src\daemon.rs:4693:8
+     |
+1486 | impl Daemon {
+     | ----------- methods in this implementation
+...
+4693 |     fn stop_meeting_levels(&mut self) {
+     |        ^^^^^^^^^^^^^^^^^^^
+...
+4700 |     fn set_meeting_levels_active(&self, on: bool) {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5277 |     fn meeting_echo_path_in_use(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5430 |     fn meeting_chunk_samples(&self) -> usize {
+     |        ^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `AbortOnDrop` is never constructed
+    --> src\daemon.rs:8434:8
+     |
+8434 | struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
+     |        ^^^^^^^^^^^
+
+warning: variant `Fs` is never constructed
+   --> src\osd\theme.rs:198:5
+    |
+197 | enum WatchMsg {
+    |      -------- variant in this enum
+198 |     Fs,
+    |     ^^
+
+warning: function `create_driver_output` is never used
+   --> src\output\mod.rs:340:4
+    |
+340 | fn create_driver_output(
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `CURRENCY` is never used
+  --> src\text\itn.rs:28:7
+   |
+28 | const CURRENCY: &[&str] = &[
+   |       ^^^^^^^^
+
+warning: constant `TIME_MARKERS` is never used
+  --> src\text\itn.rs:34:7
+   |
+34 | const TIME_MARKERS: &[&str] = &["am", "pm", "a.m.", "p.m.", "o'clock", "oclock"];
+   |       ^^^^^^^^^^^^
+
+warning: constant `UNITS` is never used
+  --> src\text\itn.rs:37:7
+   |
+37 | const UNITS: &[&str] = &[
+   |       ^^^^^
+
+warning: constant `NUMBER_WORDS` is never used
+  --> src\text\itn.rs:65:7
+   |
+65 | const NUMBER_WORDS: &[&str] = &[
+   |       ^^^^^^^^^^^^
+
+warning: constant `NEVER_ALONE` is never used
+   --> src\text\itn.rs:102:7
+    |
+102 | const NEVER_ALONE: &[&str] = &[
+    |       ^^^^^^^^^^^
+
+warning: function `set_of` is never used
+   --> src\text\itn.rs:107:4
+    |
+107 | fn set_of(words: &'static [&'static str]) -> HashSet<&'static str> {
+    |    ^^^^^^
+
+warning: function `number_words` is never used
+   --> src\text\itn.rs:111:4
+    |
+111 | fn number_words() -> &'static HashSet<&'static str> {
+    |    ^^^^^^^^^^^^
+
+warning: function `never_alone` is never used
+   --> src\text\itn.rs:116:4
+    |
+116 | fn never_alone() -> &'static HashSet<&'static str> {
+    |    ^^^^^^^^^^^
+
+warning: function `normalize_word` is never used
+   --> src\text\itn.rs:121:4
+    |
+121 | fn normalize_word(w: &str) -> String {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `has_quantity_trigger` is never used
+   --> src\text\itn.rs:127:4
+    |
+127 | fn has_quantity_trigger(sentence: &str) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `rewrite_is_safe` is never used
+   --> src\text\itn.rs:151:4
+    |
+151 | fn rewrite_is_safe(before: &[&str], after: &[&str]) -> bool {
+    |    ^^^^^^^^^^^^^^^
+
+warning: function `sentences` is never used
+   --> src\text\itn.rs:173:4
+    |
+173 | fn sentences(text: &str) -> Vec<&str> {
+    |    ^^^^^^^^^
+
+warning: function `despace_hyphenated_numbers` is never used
+   --> src\text\itn.rs:228:4
+    |
+228 | fn despace_hyphenated_numbers(sentence: &str) -> String {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `strip_leading_zero_hour` is never used
+   --> src\text\itn.rs:248:4
+    |
+248 | fn strip_leading_zero_hour(text: &str) -> String {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `fix_time_separator` is never used
+   --> src\text\itn.rs:259:4
+    |
+259 | fn fix_time_separator(text: &str) -> String {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `reconcile` is never used
+   --> src\text\itn.rs:304:4
+    |
+304 | fn reconcile(original: &str, converted: &str) -> String {
+    |    ^^^^^^^^^
+
+warning: enum `LoopControl` is never used
+   --> src\tui\mod.rs:207:6
+    |
+207 | enum LoopControl {
+    |      ^^^^^^^^^^^
+
+warning: function `resolve_whisper_vad_model_path` is never used
+   --> src\vad\mod.rs:186:4
+    |
+186 | fn resolve_whisper_vad_model_path(config: &crate::config::VadConfig) -> Result<PathBuf, VadError> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `voxtype` (lib) generated 78 warnings (run `cargo fix --lib -p voxtype` to apply 35 suggestions)
+   Compiling voxtype v1.3.2 (C:\Users\gregd\AI\voxtype)
+warning: unused import: `std::fs`
+  --> src\bin\voxtype_osd_quickshell.rs:61:5
+   |
+61 | use std::fs;
+   |     ^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `std::io::Read`
+  --> src\bin\voxtype_osd_quickshell.rs:62:5
+   |
+62 | use std::io::Read;
+   |     ^^^^^^^^^^^^^
+
+warning: unused imports: `Command` and `Stdio`
+  --> src\bin\voxtype_osd_quickshell.rs:68:20
+   |
+68 | use std::process::{Command, ExitCode, Stdio};
+   |                    ^^^^^^^            ^^^^^
+
+warning: unused import: `Arc`
+  --> src\bin\voxtype_osd_quickshell.rs:69:17
+   |
+69 | use std::sync::{Arc, Mutex};
+   |                 ^^^
+
+warning: unused import: `voxtype::config`
+  --> src\bin\voxtype_osd_quickshell.rs:71:5
+   |
+71 | use voxtype::config;
+   |     ^^^^^^^^^^^^^^^
+
+warning: unused import: `OsdPaletteSource`
+  --> src\bin\voxtype_osd_quickshell.rs:72:39
+   |
+72 | use voxtype::osd::config::{OsdConfig, OsdPaletteSource};
+   |                                       ^^^^^^^^^^^^^^^^
+
+warning: unused import: `voxtype::osd::frontend::find_quickshell_program`
+  --> src\bin\voxtype_osd_quickshell.rs:73:5
+   |
+73 | use voxtype::osd::frontend::find_quickshell_program;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `RuntimeOsdStyle`
+  --> src\bin\voxtype_osd_quickshell.rs:74:33
+   |
+74 | use voxtype::osd::style::{self, RuntimeOsdStyle};
+   |                                 ^^^^^^^^^^^^^^^
+
+warning: unused import: `voxtype::osd::theme`
+  --> src\bin\voxtype_osd_quickshell.rs:75:5
+   |
+75 | use voxtype::osd::theme;
+   |     ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `SHELL_FILE` is never used
+  --> src\bin\voxtype_osd_quickshell.rs:77:7
+   |
+77 | const SHELL_FILE: &str = "shell.qml";
+   |       ^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `SHELL_SUBDIR` is never used
+  --> src\bin\voxtype_osd_quickshell.rs:78:7
+   |
+78 | const SHELL_SUBDIR: &str = "voxtype/quickshell";
+   |       ^^^^^^^^^^^^
+
+warning: function `print_help` is never used
+   --> src\bin\voxtype_osd_quickshell.rs:198:4
+    |
+198 | fn print_help() {
+    |    ^^^^^^^^^^
+
+warning: function `refresh_style` is never used
+   --> src\bin\voxtype_osd_quickshell.rs:370:4
+    |
+370 | fn refresh_style(
+    |    ^^^^^^^^^^^^^
+
+warning: function `parse_args` is never used
+   --> src\bin\voxtype_osd_quickshell.rs:403:4
+    |
+403 | fn parse_args(
+    |    ^^^^^^^^^^
+
+warning: function `dir_with_shell` is never used
+   --> src\bin\voxtype_osd_quickshell.rs:472:4
+    |
+472 | fn dir_with_shell(p: &Path) -> Option<PathBuf> {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `resolve_shell_dir` is never used
+   --> src\bin\voxtype_osd_quickshell.rs:486:4
+    |
+486 | fn resolve_shell_dir(cli: Option<PathBuf>) -> Option<PathBuf> {
+    |    ^^^^^^^^^^^^^^^^^
+
+warning: function `candidate_data_dirs` is never used
+   --> src\bin\voxtype_osd_quickshell.rs:512:4
+    |
+512 | fn candidate_data_dirs() -> Vec<PathBuf> {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `Instant`
+  --> src\bin\voxtype_audio_bridge.rs:50:27
+   |
+50 | use std::time::{Duration, Instant};
+   |                           ^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `tokio::io::AsyncReadExt`
+  --> src\bin\voxtype_audio_bridge.rs:53:5
+   |
+53 | use tokio::io::AsyncReadExt;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `tokio::time::sleep`
+  --> src\bin\voxtype_audio_bridge.rs:56:5
+   |
+56 | use tokio::time::sleep;
+   |     ^^^^^^^^^^^^^^^^^^
+
+warning: unused imports: `FRAME_BYTES` and `default_socket_path`
+  --> src\bin\voxtype_audio_bridge.rs:58:30
+   |
+58 | use voxtype::audio::levels::{default_socket_path, AudioFrame, FRAME_BYTES};
+   |                              ^^^^^^^^^^^^^^^^^^^              ^^^^^^^^^^^
+
+warning: constant `VAD_THRESHOLD_DBFS` is never used
+  --> src\bin\voxtype_audio_bridge.rs:63:7
+   |
+63 | const VAD_THRESHOLD_DBFS: f32 = -40.0;
+   |       ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `emit_status` is never used
+   --> src\bin\voxtype_audio_bridge.rs:207:4
+    |
+207 | fn emit_status(status: &str) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `encode_frame` is never used
+   --> src\bin\voxtype_audio_bridge.rs:222:4
+    |
+222 | fn encode_frame(frame: &AudioFrame, elapsed: Duration) -> String {
+    |    ^^^^^^^^^^^^
+
+warning: function `peak_amplitude` is never used
+   --> src\bin\voxtype_audio_bridge.rs:239:4
+    |
+239 | fn peak_amplitude(frame: &AudioFrame) -> f32 {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `rms_approx` is never used
+   --> src\bin\voxtype_audio_bridge.rs:249:4
+    |
+249 | fn rms_approx(frame: &AudioFrame) -> f32 {
+    |    ^^^^^^^^^^
+
+warning: `voxtype` (bin "voxtype-osd-quickshell") generated 17 warnings (run `cargo fix --bin "voxtype-osd-quickshell" -p voxtype` to apply 9 suggestions)
+warning: `voxtype` (bin "voxtype-audio-bridge") generated 9 warnings (run `cargo fix --bin "voxtype-audio-bridge" -p voxtype` to apply 4 suggestions)
+error[E0599]: no method named `exec` found for mutable reference `&mut Command` in the current scope
+   --> src\bin\voxtype_osd.rs:123:53
+    |
+123 |     let err = Command::new(&path).args(&final_args).exec();
+    |                                                     ^^^^ method not found in `&mut Command`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `voxtype` (bin "voxtype-osd") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error[E0425]: cannot find value `signal` in this scope
+   --> src\app\record.rs:228:8
+    |
+228 |     if signal == libc::SIGUSR1 {
+    |        ^^^^^^ not found in this scope
+
+error[E0425]: cannot find value `SIGUSR1` in crate `libc`
+   --> src\app\record.rs:228:24
+    |
+228 |     if signal == libc::SIGUSR1 {
+    |                        ^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `kill` in crate `libc`
+   --> src\app\record.rs:233:33
+    |
+233 |     let result = unsafe { libc::kill(pid, signal) };
+    |                                 ^^^^ not found in `libc`
+
+error[E0425]: cannot find value `signal` in this scope
+   --> src\app\record.rs:233:43
+    |
+233 |     let result = unsafe { libc::kill(pid, signal) };
+    |                                           ^^^^^^ not found in this scope
+
+error[E0425]: cannot find value `signal` in this scope
+   --> src\app\record.rs:235:12
+    |
+235 |         if signal == libc::SIGUSR1 {
+    |            ^^^^^^ not found in this scope
+
+error[E0425]: cannot find value `SIGUSR1` in crate `libc`
+   --> src\app\record.rs:235:28
+    |
+235 |         if signal == libc::SIGUSR1 {
+    |                            ^^^^^^^ not found in `libc`
+
+error[E0308]: mismatched types
+   --> src\app\dispatch.rs:622:13
+    |
+ 79 | /     match cli.command.unwrap_or(default_command) {
+ 80 | |         Commands::Daemon => {
+ 81 | |             super::sigpipe::ignore_sigpipe();
+ 82 | |             let mut daemon = daemon::Daemon::new(config, config_path);
+...   |
+622 | |             Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
+    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `()`, found `Result<_, Error>`
+...   |
+692 | |     }
+    | |_____- expected this to be `()`
+    |
+    = note: expected unit type `()`
+                    found enum `Result<_, anyhow::Error>`
+help: consider using a semicolon here
+    |
+622 |             Err(anyhow::anyhow!("Meeting is not available on Windows yet"));
+    |                                                                            +
+help: consider using a semicolon here
+    |
+692 |     };
+    |      +
+help: you might have meant to return this value
+    |
+622 |             return Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
+    |             ++++++
+
+error[E0308]: mismatched types
+   --> src\app\dispatch.rs:631:13
+    |
+ 79 | /     match cli.command.unwrap_or(default_command) {
+ 80 | |         Commands::Daemon => {
+ 81 | |             super::sigpipe::ignore_sigpipe();
+ 82 | |             let mut daemon = daemon::Daemon::new(config, config_path);
+...   |
+631 | |             Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
+    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `()`, found `Result<_, Error>`
+...   |
+692 | |     }
+    | |_____- expected this to be `()`
+    |
+    = note: expected unit type `()`
+                    found enum `Result<_, anyhow::Error>`
+help: consider using a semicolon here
+    |
+631 |             Err(anyhow::anyhow!("Meeting is not available on Windows yet"));
+    |                                                                            +
+help: consider using a semicolon here
+    |
+692 |     };
+    |      +
+help: you might have meant to return this value
+    |
+631 |             return Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
+    |             ++++++
+
+error[E0308]: mismatched types
+   --> src\app\dispatch.rs:660:13
+    |
+ 79 | /     match cli.command.unwrap_or(default_command) {
+ 80 | |         Commands::Daemon => {
+ 81 | |             super::sigpipe::ignore_sigpipe();
+ 82 | |             let mut daemon = daemon::Daemon::new(config, config_path);
+...   |
+660 | |             Err(anyhow::anyhow!("History is not available on Windows yet"))
+    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `()`, found `Result<_, Error>`
+...   |
+692 | |     }
+    | |_____- expected this to be `()`
+    |
+    = note: expected unit type `()`
+                    found enum `Result<_, anyhow::Error>`
+help: consider using a semicolon here
+    |
+660 |             Err(anyhow::anyhow!("History is not available on Windows yet"));
+    |                                                                            +
+help: consider using a semicolon here
+    |
+692 |     };
+    |      +
+help: you might have meant to return this value
+    |
+660 |             return Err(anyhow::anyhow!("History is not available on Windows yet"))
+    |             ++++++
+
+error[E0308]: mismatched types
+   --> src\app\dispatch.rs:680:13
+    |
+ 79 | /     match cli.command.unwrap_or(default_command) {
+ 80 | |         Commands::Daemon => {
+ 81 | |             super::sigpipe::ignore_sigpipe();
+ 82 | |             let mut daemon = daemon::Daemon::new(config, config_path);
+...   |
+680 | |             Err(anyhow::anyhow!("History is not available on Windows yet"))
+    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `()`, found `Result<_, Error>`
+...   |
+692 | |     }
+    | |_____- expected this to be `()`
+    |
+    = note: expected unit type `()`
+                    found enum `Result<_, anyhow::Error>`
+help: consider using a semicolon here
+    |
+680 |             Err(anyhow::anyhow!("History is not available on Windows yet"));
+    |                                                                            +
+help: consider using a semicolon here
+    |
+692 |     };
+    |      +
+help: you might have meant to return this value
+    |
+680 |             return Err(anyhow::anyhow!("History is not available on Windows yet"))
+    |             ++++++
+
+error[E0282]: type annotations needed
+   --> src\app\status.rs:123:20
+    |
+123 |     let (tx, rx) = channel();
+    |                    ^^^^^^^ cannot infer type of the type parameter `T` declared on the function `channel`
+...
+148 |         match rx.recv_timeout(Duration::from_millis(500)) {
+    |               ------------------------------------------- type must be known at this point
+    |
+help: consider specifying a concrete type for the type parameter `T`
+    |
+123 |     let (tx, rx) = channel::</* Type */>();
+    |                           ++++++++++++++
+
+Some errors have detailed explanations: E0282, E0308, E0425.
+For more information about an error, try `rustc --explain E0282`.
+error: could not compile `voxtype` (bin "voxtype") due to 11 previous errors
+warning: unused dependency `icalendar`
+  --> Cargo.toml:63:1
+   |
+63 | icalendar = { version = "0.16", default-features = false, features = ["parser"] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `icalendar`
+warning: unused dependency `rrule`
+  --> Cargo.toml:64:1
+   |
+64 | rrule = "0.14"
+   | ^^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `rrule`
+warning: `voxtype` (manifest) generated 2 warnings
