@@ -619,7 +619,7 @@ pub(crate) async fn dispatch(
         Commands::Meeting {
             action: voxtype::MeetingAction::Suggest { .. },
         } => {
-            Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
+            { eprintln!("Meeting is not available on Windows yet"); return; }
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -628,7 +628,7 @@ pub(crate) async fn dispatch(
         }
         #[cfg(target_os = "windows")]
         Commands::Meeting { .. } => {
-            Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
+            { eprintln!("Meeting is not available on Windows yet"); return; }
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -657,7 +657,7 @@ pub(crate) async fn dispatch(
         }
         #[cfg(target_os = "windows")]
         Commands::PasteLast { .. } => {
-            Err(anyhow::anyhow!("History is not available on Windows yet"))
+            { eprintln!("History is not available on Windows yet"); return; }
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -677,7 +677,7 @@ pub(crate) async fn dispatch(
         }
         #[cfg(target_os = "windows")]
         Commands::History { .. } => {
-            Err(anyhow::anyhow!("History is not available on Windows yet"))
+            { eprintln!("History is not available on Windows yet"); return; }
         }
 
         Commands::Doctor { json } => {

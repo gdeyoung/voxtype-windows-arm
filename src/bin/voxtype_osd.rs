@@ -129,13 +129,13 @@ fn main() -> ExitCode {
     #[cfg(target_os = "windows")]
     {
         // Windows has no exec; spawn and wait for the child
-        let mut child = Command::new(&path)
-            .args(&final_args)
-            .spawn()
-            .map_err(|e| {
+        let mut child = match Command::new(&path).args(&final_args).spawn() {
+            Ok(c) => c,
+            Err(e) => {
                 eprintln!("voxtype-osd: failed to spawn '{}': {}", path.display(), e);
-                ExitCode::from(1)
-            })?;
+                return ExitCode::from(1);
+            }
+        };
         let status = child.wait().unwrap_or_default();
         return if status.success() {
             ExitCode::SUCCESS

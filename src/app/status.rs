@@ -120,7 +120,10 @@ pub(crate) async fn run_status(
     }
 
     // Set up file watcher
-    let (tx, rx) = channel();
+    #[cfg(not(target_os = "windows"))]
+    let (tx, rx) = channel::<notify::Result<notify::Event>>();
+    #[cfg(target_os = "windows")]
+    let (_tx, rx) = channel::<()>();
     #[cfg(not(target_os = "windows"))]
     let mut watcher = RecommendedWatcher::new(
         move |res| {
