@@ -34,8 +34,12 @@ fn main() -> Result<(), Error> {
     expose_cuda_build_major();
 
     // Only generate man pages for release builds or when explicitly requested
+    // (skip on Windows ARM64 - not needed for the exe, avoids stack overflow)
     let profile = env::var("PROFILE").unwrap_or_default();
+    #[cfg(not(target_os = "windows"))]
     let generate = env::var("VOXTYPE_GEN_MANPAGES").is_ok() || profile == "release";
+    #[cfg(target_os = "windows")]
+    let generate = env::var("VOXTYPE_GEN_MANPAGES").is_ok();
 
     if !generate {
         return Ok(());
