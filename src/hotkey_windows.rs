@@ -7,9 +7,10 @@
 //! needed for a low-level hook — it runs in the calling thread and Windows
 //! delivers events to it.
 //!
-//! The Copilot key (and any key Windows reserves) is reached by remapping it
-//! to an ordinary scancode with PowerToys; the hook then sees it like any
-//! other key. This is the OS-level capture that replaces the pynput layer.
+//! The Copilot key (VK 0x64) is seen directly by the hook — no PowerToys
+//! remap needed. Any other key Windows reserves can still be reached by
+//! remapping it to an ordinary scancode with PowerToys; the hook then sees
+//! it like any other key. This is the OS-level capture that replaces the pynput layer.
 
 use crate::config::{ActivationMode, HotkeyConfig};
 use crate::error::{HotkeyError, Result};
@@ -19,8 +20,9 @@ use tokio::sync::mpsc;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::KEYBDINPUT;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, SetWindowsHookExW,
-    TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN, MSG,
+    CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, PeekMessageW, PM_REMOVE,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN,
+    WM_SYSKEYDOWN, MSG,
 };
 
 /// Hotkey events the Windows listener emits. Matches the Linux/macOS variant
@@ -49,9 +51,13 @@ pub struct WindowsHotkeyListener {
     mode: ActivationMode,
     running: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
+    secondary_model: Option<String>,
 }
 
 impl WindowsHotkeyListener {
+    pub fn set_secondary_model(&mut self, model: Option<String>) {
+        self.secondary_model = model;
+    }
     pub fn new(config: &HotkeyConfig) -> Result<Self> {
         let target_vk = parse_vk(&config.key)
             .ok_or_else(|| HotkeyError::UnknownKey(config.key.clone()))?;
@@ -62,6 +68,7 @@ impl WindowsHotkeyListener {
             mode: config.mode.clone(),
             running: Arc::new(AtomicBool::new(true)),
             thread: None,
+            secondary_model: None, // Set later via set_secondary_model
         })
     }
 }
@@ -75,6 +82,7 @@ impl HotkeyListener for WindowsHotkeyListener {
         let mode = self.mode.clone();
 
         let handle = std::thread::spawn(move || {
+            eprintln!("[hotkey] Windows hook thread starting");
             // The hook callback must outlive the thread; keep it on the stack.
             let hook_state = std::sync::Mutex::new(HookState {
                 pressed: false,
@@ -82,11 +90,21 @@ impl HotkeyListener for WindowsHotkeyListener {
                 target_vk,
                 cancel_vk,
                 mode,
+                copilot_chord: target_vk == 0x64, // true if target is Copilot
+                chord_lwin: false,
+                chord_lshift: false,
+                chord_f23: false,
+                chord_timer: None,
             });
             let state_ptr = Arc::new(hook_state);
             static HOOK_STATE: std::sync::OnceLock<Arc<std::sync::Mutex<HookState>>> =
                 std::sync::OnceLock::new();
             HOOK_STATE.set(state_ptr).ok();
+
+            // Set VOXTYPE_HOTKEY_DEBUG=1 to log every key event from the hook.
+            // WH_KEYBOARD_LL is global, so unconditional logging spams the
+            // daemon log with unrelated system typing.
+            static DEBUG_KEYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
             unsafe extern "system" fn proc(
                 ncode: i32,
@@ -101,6 +119,74 @@ impl HotkeyListener for WindowsHotkeyListener {
                         let vk = info.vkCode as u16;
                         let w = wparam.0 as u32;
                         let is_down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
+
+                        // DEBUG: log key down AND up. The old down-only logging
+                        // made "missing key-up" reports unfalsifiable.
+                        let debug_keys = *DEBUG_KEYS
+                            .get_or_init(|| std::env::var_os("VOXTYPE_HOTKEY_DEBUG").is_some());
+                        if debug_keys {
+                            eprintln!(
+                                "[hotkey] key {}: vk=0x{:02X}",
+                                if is_down { "down" } else { "up" },
+                                vk
+                            );
+                        }
+
+                        // Copilot chord detection: LWin(0x5B) + LShift(0xA0) + F23(0x86)
+                        // The Copilot key sends these 3 events in rapid succession (~1ms apart).
+                        // We hold LWin for ~50ms; if F23 follows, the whole chord is consumed.
+                        if st.copilot_chord {
+                            const VK_LWIN: u16 = 0x5B;
+                            const VK_LSHIFT: u16 = 0xA0;
+                            const VK_F23: u16 = 0x86;
+                            const CHORD_TIMEOUT_MS: u128 = 50;
+
+                            if is_down {
+                                if vk == VK_LWIN && !st.chord_lwin {
+                                    st.chord_lwin = true;
+                                    st.chord_timer = Some(std::time::Instant::now());
+                                } else if vk == VK_LSHIFT && st.chord_lwin && !st.chord_lshift {
+                                    st.chord_lshift = true;
+                                } else if vk == VK_F23 && st.chord_lwin && st.chord_lshift {
+                                    // Chord complete! Fire the hotkey.
+                                    st.chord_f23 = true;
+                                    match st.mode {
+                                        ActivationMode::PushToTalk | ActivationMode::Toggle => {
+                                            if !st.pressed {
+                                                st.pressed = true;
+                                                let _ = st.tx.blocking_send(HotkeyEvent::Pressed {
+                                                    model_override: None,
+                                                    profile_override: None,
+                                                });
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Key up
+                                if vk == VK_F23 && st.chord_f23 {
+                                    // F23 released: fire Released
+                                    st.chord_f23 = false;
+                                    st.chord_lwin = false;
+                                    st.chord_lshift = false;
+                                    st.chord_timer = None;
+                                    if st.pressed {
+                                        st.pressed = false;
+                                        let _ = st.tx.blocking_send(HotkeyEvent::Released);
+                                    }
+                                }
+                            }
+
+                            // Timeout: if LWin was held but F23 didn't arrive within 50ms,
+                            // reset the chord state (it was a genuine Win press).
+                            if let Some(t) = st.chord_timer {
+                                if !st.chord_f23 && t.elapsed().as_millis() > CHORD_TIMEOUT_MS {
+                                    st.chord_lwin = false;
+                                    st.chord_lshift = false;
+                                    st.chord_timer = None;
+                                }
+                            }
+                        }
 
                         if let Some(cx) = st.cancel_vk {
                             if vk == cx && is_down {
@@ -139,12 +225,29 @@ impl HotkeyListener for WindowsHotkeyListener {
                                 }
                             }
                         }
+                        // Swallow the Copilot chord events (LWin, LShift, F23) so Copilot
+                        // doesn't also open. Return 1 to consume the event.
+                        // Only swallow when the chord is ACTIVE (LWin or LShift or F23 is held).
+                        if st.copilot_chord {
+                            const VK_LWIN: u16 = 0x5B;
+                            const VK_LSHIFT: u16 = 0xA0;
+                            const VK_F23: u16 = 0x86;
+                            let is_chord_key = (vk == VK_LWIN && st.chord_lwin)
+                                || (vk == VK_LSHIFT && st.chord_lshift)
+                                || (vk == VK_F23 && st.chord_f23);
+                            if is_chord_key {
+                                return LRESULT(1);
+                            }
+                        }
                     }
                 }
                 unsafe { CallNextHookEx(None, ncode, wparam, lparam) }
             }
 
             let hook = unsafe {
+                // Create a message queue for this thread (required for WH_KEYBOARD_LL)
+                let mut msg = MSG::default();
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE);
                 SetWindowsHookExW(
                     WH_KEYBOARD_LL,
                     Some(proc),
@@ -191,6 +294,12 @@ struct HookState {
     target_vk: u16,
     cancel_vk: Option<u16>,
     mode: ActivationMode,
+    // Copilot chord detection: LWin(0x5B) + LShift(0xA0) + F23(0x86)
+    copilot_chord: bool,
+    chord_lwin: bool,
+    chord_lshift: bool,
+    chord_f23: bool,
+    chord_timer: Option<std::time::Instant>,
 }
 
 /// Create a hotkey listener for Windows.
@@ -247,6 +356,10 @@ fn parse_vk(name: &str) -> Option<u16> {
         "F22" => Some(0x76),
         "F23" => Some(0x77),
         "F24" => Some(0x78),
+        // Copilot key (Windows 11 22H2+). VK 0x64 is the "Copilot" virtual
+        // key. The WH_KEYBOARD_LL hook sees it directly — no PowerToys
+        // remap needed.
+        "COPILOT" | "AI" => Some(0x64),
         _ => {
             // Single letter or digit: 'A'..'Z' -> 0x41.., '0'..'9' -> 0x30..
             let c = name.chars().next()?.to_ascii_uppercase();

@@ -18,6 +18,9 @@
 
 # Editor/IDE
 *.swp
+
+# Local run logs (daemon/sniffer debug output)
+*.log
 *~
 .DS_Store
 .idea/

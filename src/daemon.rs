@@ -7001,8 +7001,7 @@ impl Daemon {
             }
         }
 
-        // Initialize hotkey listener (Linux: evdev, macOS: rdev)
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        // Initialize hotkey listener (Linux: evdev, macOS: rdev, Windows: WH_KEYBOARD_LL)
         let mut hotkey_listener: Option<Box<dyn hotkey::HotkeyListener>> =
             if self.config.hotkey.enabled {
                 tracing::info!("Hotkey: {}", self.config.hotkey.key);
@@ -7018,27 +7017,7 @@ impl Daemon {
                 None
             };
 
-        #[cfg(target_os = "macos")]
-        let mut hotkey_listener: Option<Box<dyn hotkey::HotkeyListener>> = if self
-            .config
-            .hotkey
-            .enabled
-        {
-            tracing::info!("Hotkey: {}", self.config.hotkey.key);
-            let secondary_model = self.config.whisper.secondary_model.clone();
-            match hotkey::create_listener(&self.config.hotkey, secondary_model) {
-                Ok(listener) => Some(listener),
-                Err(e) => {
-                    tracing::warn!("Failed to create hotkey listener: {}. Use 'voxtype record' commands instead.", e);
-                    None
-                }
-            }
-        } else {
-            tracing::info!(
-                "Built-in hotkey disabled, use 'voxtype record' commands or compositor keybindings"
-            );
-            None
-        };
+        // (macOS-specific hotkey_listener removed — the ungated one above handles all platforms)
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let hotkey_listener: Option<()> = {
             if self.config.hotkey.enabled {
@@ -7124,7 +7103,17 @@ impl Daemon {
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let mut hotkey_rx: Option<tokio::sync::mpsc::Receiver<HotkeyEvent>> = None;
         #[cfg(target_os = "windows")]
-        let mut hotkey_rx: Option<tokio::sync::mpsc::Receiver<HotkeyEvent>> = None;
+        let mut hotkey_rx = if let Some(ref mut listener) = hotkey_listener {
+            match listener.start() {
+                Ok(rx) => Some(rx),
+                Err(e) => {
+                    tracing::warn!("Failed to start hotkey listener: {}", e);
+                    None
+                }
+            }
+        } else {
+            None
+        };
 
         // Current state
         let mut state = State::Idle;

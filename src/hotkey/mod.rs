@@ -50,7 +50,16 @@ pub fn create_listener(
     config: &HotkeyConfig,
     secondary_model: Option<String>,
 ) -> Result<Box<dyn HotkeyListener>, HotkeyError> {
-    let mut listener = evdev_listener::EvdevListener::new(config)?;
-    listener.set_secondary_model(secondary_model);
-    Ok(Box::new(listener))
+    #[cfg(target_os = "windows")]
+    {
+        let mut listener = crate::hotkey_windows::WindowsHotkeyListener::new(config)?;
+        listener.set_secondary_model(secondary_model);
+        return Ok(Box::new(listener));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut listener = evdev_listener::EvdevListener::new(config)?;
+        listener.set_secondary_model(secondary_model);
+        Ok(Box::new(listener))
+    }
 }
