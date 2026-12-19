@@ -66,3 +66,6 @@ PLAN-*.md
 
 # Python bytecode from the plugin and script tests
 __pycache__/
+
+# Nested probe crate build cache
+/testing/windows/sniffer/target/
