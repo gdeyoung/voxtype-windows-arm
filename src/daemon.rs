@@ -4741,6 +4741,7 @@ impl Daemon {
 
     #[cfg(not(target_os = "windows"))]
     /// Stop an announcement still waiting for the call or playing.
+    fn end_announcement(&mut self) {
         if let Some(task) = self.meeting_announce_task.take() {
             // Dropping its players kills them, links and all.
             task.abort();
