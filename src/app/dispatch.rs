@@ -615,6 +615,7 @@ pub(crate) async fn dispatch(
             run_meeting_command(&config, action).await?;
         }
 
+        #[cfg(not(target_os = "windows"))]
         Commands::PasteLast { delay_ms } => {
             let result = if config.history.enabled {
                 super::history::run(
@@ -638,7 +639,12 @@ pub(crate) async fn dispatch(
                 return Err(error);
             }
         }
+        #[cfg(target_os = "windows")]
+        Commands::PasteLast { .. } => {
+            Err(anyhow::anyhow!("History is not available on Windows yet"))
+        }
 
+        #[cfg(not(target_os = "windows"))]
         Commands::History {
             action,
             json,
@@ -652,6 +658,10 @@ pub(crate) async fn dispatch(
                 json,
             )
             .await?;
+        }
+        #[cfg(target_os = "windows")]
+        Commands::History { .. } => {
+            Err(anyhow::anyhow!("History is not available on Windows yet"))
         }
 
         Commands::Doctor { json } => {

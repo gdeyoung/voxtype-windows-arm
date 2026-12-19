@@ -77,7 +77,8 @@ use voxtype::osd::theme;
 const SHELL_FILE: &str = "shell.qml";
 const SHELL_SUBDIR: &str = "voxtype/quickshell";
 
-fn main() -> ExitCode {
+#[cfg(unix)]
+fn unix_main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(voxtype::logging::env_filter("info"))
         .init();
@@ -179,6 +180,18 @@ fn main() -> ExitCode {
         qs_bin.display(),
         shell_dir.display()
     );
+    ExitCode::from(1)
+}
+
+#[cfg(unix)]
+fn main() -> ExitCode {
+    unix_main()
+}
+
+#[cfg(not(unix))]
+fn main() -> ExitCode {
+    eprintln!("voxtype-osd-quickshell is Unix-only (uses Unix process supervision).");
+    eprintln!("On Windows, use the native OSD (voxtype-osd-native) instead.");
     ExitCode::from(1)
 }
 

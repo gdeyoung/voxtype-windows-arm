@@ -51,6 +51,7 @@ use std::time::{Duration, Instant};
 
 use clap::Parser;
 use tokio::io::AsyncReadExt;
+#[cfg(unix)]
 use tokio::net::UnixStream;
 use tokio::time::sleep;
 
@@ -88,7 +89,8 @@ struct Args {
     reconnect_max_secs: u64,
 }
 
-fn main() -> anyhow::Result<()> {
+#[cfg(unix)]
+fn unix_main() -> anyhow::Result<()> {
     // Tracing goes to stderr only; stdout is reserved for NDJSON output.
     tracing_subscriber::fmt()
         .with_writer(io::stderr)
@@ -111,6 +113,21 @@ fn main() -> anyhow::Result<()> {
         .build()?;
 
     rt.block_on(run(socket_path, reconnect))
+}
+
+#[cfg(unix)]
+fn main() {
+    if let Err(e) = unix_main() {
+        eprintln!("voxtype-audio-bridge: {}", e);
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("voxtype-audio-bridge is Unix-only (uses Unix sockets).");
+    eprintln!("On Windows, use the daemon's HTTP API for audio levels.");
+    std::process::exit(1);
 }
 
 /// Top-level connect / read / reconnect loop. Never returns under normal
