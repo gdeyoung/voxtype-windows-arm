@@ -1,0 +1,33 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+**********************************************************************
+** Visual Studio 2022 Developer Command Prompt v17.0
+** Copyright (c) 2025 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'arm64'
+   Compiling ring v0.17.14
+   Compiling voxtype v1.3.2 (C:\Users\gregd\AI\voxtype)
+   Compiling rustls v0.23.46
+    Checking rustls-webpki v0.103.16
+    Checking tokio-rustls v0.26.4
+    Checking tungstenite v0.24.0
+    Checking ureq v2.12.1
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.12.28
+    Checking tokio-tungstenite v0.24.0
+error: unexpected closing delimiter: `}`
+    --> src\daemon.rs:8421:1
+     |
+1502 | impl Daemon {
+     |             - this delimiter might not be properly closed...
+...
+1530 |                         _ => {}
+     |                              -- block is empty, you might have not meant to close it
+...
+4751 |     }
+     |     - ...as it matches this but it has different indentation
+...
+8421 | }
+     | ^ unexpected closing delimiter
+
+error: could not compile `voxtype` (lib) due to 1 previous error
