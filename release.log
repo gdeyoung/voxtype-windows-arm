@@ -14,7 +14,6 @@ warning: unused variable: `profile`
    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
 
 warning: `voxtype` (build script) generated 1 warning
-   Compiling voxtype v1.3.2 (C:\Users\gregd\AI\voxtype)
 warning: unused import: `crate::config::AudioConfig`
   --> src\audio\dual_capture.rs:16:5
    |
@@ -597,6 +596,39 @@ warning: unused imports: `FRAME_BYTES` and `default_socket_path`
 58 | use voxtype::audio::levels::{default_socket_path, AudioFrame, FRAME_BYTES};
    |                              ^^^^^^^^^^^^^^^^^^^              ^^^^^^^^^^^
 
+warning: constant `VAD_THRESHOLD_DBFS` is never used
+  --> src\bin\voxtype_audio_bridge.rs:63:7
+   |
+63 | const VAD_THRESHOLD_DBFS: f32 = -40.0;
+   |       ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `emit_status` is never used
+   --> src\bin\voxtype_audio_bridge.rs:207:4
+    |
+207 | fn emit_status(status: &str) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `encode_frame` is never used
+   --> src\bin\voxtype_audio_bridge.rs:222:4
+    |
+222 | fn encode_frame(frame: &AudioFrame, elapsed: Duration) -> String {
+    |    ^^^^^^^^^^^^
+
+warning: function `peak_amplitude` is never used
+   --> src\bin\voxtype_audio_bridge.rs:239:4
+    |
+239 | fn peak_amplitude(frame: &AudioFrame) -> f32 {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `rms_approx` is never used
+   --> src\bin\voxtype_audio_bridge.rs:249:4
+    |
+249 | fn rms_approx(frame: &AudioFrame) -> f32 {
+    |    ^^^^^^^^^^
+
+   Compiling voxtype v1.3.2 (C:\Users\gregd\AI\voxtype)
 warning: unused import: `std::fs`
   --> src\bin\voxtype_osd_quickshell.rs:61:5
    |
@@ -653,38 +685,6 @@ warning: unused import: `voxtype::osd::theme`
 75 | use voxtype::osd::theme;
    |     ^^^^^^^^^^^^^^^^^^^
 
-warning: constant `VAD_THRESHOLD_DBFS` is never used
-  --> src\bin\voxtype_audio_bridge.rs:63:7
-   |
-63 | const VAD_THRESHOLD_DBFS: f32 = -40.0;
-   |       ^^^^^^^^^^^^^^^^^^
-   |
-   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
-
-warning: function `emit_status` is never used
-   --> src\bin\voxtype_audio_bridge.rs:207:4
-    |
-207 | fn emit_status(status: &str) -> io::Result<()> {
-    |    ^^^^^^^^^^^
-
-warning: function `encode_frame` is never used
-   --> src\bin\voxtype_audio_bridge.rs:222:4
-    |
-222 | fn encode_frame(frame: &AudioFrame, elapsed: Duration) -> String {
-    |    ^^^^^^^^^^^^
-
-warning: function `peak_amplitude` is never used
-   --> src\bin\voxtype_audio_bridge.rs:239:4
-    |
-239 | fn peak_amplitude(frame: &AudioFrame) -> f32 {
-    |    ^^^^^^^^^^^^^^
-
-warning: function `rms_approx` is never used
-   --> src\bin\voxtype_audio_bridge.rs:249:4
-    |
-249 | fn rms_approx(frame: &AudioFrame) -> f32 {
-    |    ^^^^^^^^^^
-
 warning: constant `SHELL_FILE` is never used
   --> src\bin\voxtype_osd_quickshell.rs:77:7
    |
@@ -735,121 +735,32 @@ warning: function `candidate_data_dirs` is never used
 512 | fn candidate_data_dirs() -> Vec<PathBuf> {
     |    ^^^^^^^^^^^^^^^^^^^
 
-error[E0308]: mismatched types
-   --> src\app\dispatch.rs:622:13
+warning: `voxtype` (bin "voxtype-osd") generated 1 warning
+warning: `voxtype` (bin "voxtype-audio-bridge") generated 9 warnings (run `cargo fix --bin "voxtype-audio-bridge" -p voxtype` to apply 4 suggestions)
+warning: `voxtype` (bin "voxtype-osd-quickshell") generated 17 warnings (run `cargo fix --bin "voxtype-osd-quickshell" -p voxtype` to apply 9 suggestions)
+warning: unused import: `std::sync::mpsc::channel`
+   --> src\app\status.rs:102:9
     |
- 79 | /     match cli.command.unwrap_or(default_command) {
- 80 | |         Commands::Daemon => {
- 81 | |             super::sigpipe::ignore_sigpipe();
- 82 | |             let mut daemon = daemon::Daemon::new(config, config_path);
-...   |
-622 | |             Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
-    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `()`, found `Result<_, Error>`
-...   |
-692 | |     }
-    | |_____- expected this to be `()`
+102 |     use std::sync::mpsc::channel;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^
     |
-    = note: expected unit type `()`
-                    found enum `Result<_, anyhow::Error>`
-help: consider using a semicolon here
-    |
-622 |             Err(anyhow::anyhow!("Meeting is not available on Windows yet"));
-    |                                                                            +
-help: consider using a semicolon here
-    |
-692 |     };
-    |      +
-help: you might have meant to return this value
-    |
-622 |             return Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
-    |             ++++++
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0308]: mismatched types
-   --> src\app\dispatch.rs:631:13
+warning: unreachable expression
+   --> src\app\status.rs:249:5
     |
- 79 | /     match cli.command.unwrap_or(default_command) {
- 80 | |         Commands::Daemon => {
- 81 | |             super::sigpipe::ignore_sigpipe();
- 82 | |             let mut daemon = daemon::Daemon::new(config, config_path);
+149 | /     loop {
+150 | |         std::thread::sleep(Duration::from_millis(500));
+151 | |         // Re-read the state file on every tick (polling, no channel).
+152 | |         if let Ok(new_state) = std::fs::read_to_string(&state_path) {
 ...   |
-631 | |             Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
-    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `()`, found `Result<_, Error>`
-...   |
-692 | |     }
-    | |_____- expected this to be `()`
+189 | |     }
+    | |_____- any code following this expression is unreachable
+...
+249 |       Ok(())
+    |       ^^^^^^ unreachable expression
     |
-    = note: expected unit type `()`
-                    found enum `Result<_, anyhow::Error>`
-help: consider using a semicolon here
-    |
-631 |             Err(anyhow::anyhow!("Meeting is not available on Windows yet"));
-    |                                                                            +
-help: consider using a semicolon here
-    |
-692 |     };
-    |      +
-help: you might have meant to return this value
-    |
-631 |             return Err(anyhow::anyhow!("Meeting is not available on Windows yet"))
-    |             ++++++
-
-error[E0308]: mismatched types
-   --> src\app\dispatch.rs:660:13
-    |
- 79 | /     match cli.command.unwrap_or(default_command) {
- 80 | |         Commands::Daemon => {
- 81 | |             super::sigpipe::ignore_sigpipe();
- 82 | |             let mut daemon = daemon::Daemon::new(config, config_path);
-...   |
-660 | |             Err(anyhow::anyhow!("History is not available on Windows yet"))
-    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `()`, found `Result<_, Error>`
-...   |
-692 | |     }
-    | |_____- expected this to be `()`
-    |
-    = note: expected unit type `()`
-                    found enum `Result<_, anyhow::Error>`
-help: consider using a semicolon here
-    |
-660 |             Err(anyhow::anyhow!("History is not available on Windows yet"));
-    |                                                                            +
-help: consider using a semicolon here
-    |
-692 |     };
-    |      +
-help: you might have meant to return this value
-    |
-660 |             return Err(anyhow::anyhow!("History is not available on Windows yet"))
-    |             ++++++
-
-error[E0308]: mismatched types
-   --> src\app\dispatch.rs:680:13
-    |
- 79 | /     match cli.command.unwrap_or(default_command) {
- 80 | |         Commands::Daemon => {
- 81 | |             super::sigpipe::ignore_sigpipe();
- 82 | |             let mut daemon = daemon::Daemon::new(config, config_path);
-...   |
-680 | |             Err(anyhow::anyhow!("History is not available on Windows yet"))
-    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `()`, found `Result<_, Error>`
-...   |
-692 | |     }
-    | |_____- expected this to be `()`
-    |
-    = note: expected unit type `()`
-                    found enum `Result<_, anyhow::Error>`
-help: consider using a semicolon here
-    |
-680 |             Err(anyhow::anyhow!("History is not available on Windows yet"));
-    |                                                                            +
-help: consider using a semicolon here
-    |
-692 |     };
-    |      +
-help: you might have meant to return this value
-    |
-680 |             return Err(anyhow::anyhow!("History is not available on Windows yet"))
-    |             ++++++
+    = note: `#[warn(unreachable_code)]` (part of `#[warn(unused)]`) on by default
 
 warning: unused variable: `pid`
   --> src\app\record.rs:26:9
@@ -859,30 +770,15 @@ warning: unused variable: `pid`
    |
    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
 
-error[E0433]: cannot find module or crate `notify` in this scope
-   --> src\app\status.rs:126:31
+warning: function `runtime_dir_file` is never used
+   --> src\app\record.rs:476:4
     |
-126 |     let (_tx, rx) = channel::<notify::Result<notify::Event>>();
-    |                               ^^^^^^ use of unresolved module or unlinked crate `notify`
+476 | fn runtime_dir_file(name: &str) -> PathBuf {
+    |    ^^^^^^^^^^^^^^^^
     |
-    = help: if you wanted to use a crate named `notify`, use `cargo add notify` to add it to your `Cargo.toml`
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
-error[E0433]: cannot find module or crate `notify` in this scope
-   --> src\app\status.rs:126:46
-    |
-126 |     let (_tx, rx) = channel::<notify::Result<notify::Event>>();
-    |                                              ^^^^^^ use of unresolved module or unlinked crate `notify`
-    |
-    = help: if you wanted to use a crate named `notify`, use `cargo add notify` to add it to your `Cargo.toml`
-
-Some errors have detailed explanations: E0308, E0433.
-For more information about an error, try `rustc --explain E0308`.
-warning: `voxtype` (bin "voxtype") generated 1 warning
-error: could not compile `voxtype` (bin "voxtype") due to 6 previous errors; 1 warning emitted
-warning: build failed, waiting for other jobs to finish...
-warning: `voxtype` (bin "voxtype-audio-bridge") generated 9 warnings (run `cargo fix --bin "voxtype-audio-bridge" -p voxtype` to apply 4 suggestions)
-warning: `voxtype` (bin "voxtype-osd-quickshell") generated 17 warnings (run `cargo fix --bin "voxtype-osd-quickshell" -p voxtype` to apply 9 suggestions)
-warning: `voxtype` (bin "voxtype-osd") generated 1 warning
+warning: `voxtype` (bin "voxtype") generated 4 warnings (run `cargo fix --bin "voxtype" -p voxtype` to apply 2 suggestions)
 warning: unused dependency `icalendar`
   --> Cargo.toml:63:1
    |
@@ -899,3 +795,4 @@ warning: unused dependency `rrule`
    |
 help: consider removing the dependency on `rrule`
 warning: `voxtype` (manifest) generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 3m 36s

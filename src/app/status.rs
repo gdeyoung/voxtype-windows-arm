@@ -96,7 +96,7 @@ pub(crate) async fn run_status(
         return Ok(());
     }
 
-    // Follow mode: watch for changes using inotify
+    // Follow mode: on unix, watch for changes using inotify; on Windows, poll.
     #[cfg(not(target_os = "windows"))]
     use notify::{Config as NotifyConfig, RecommendedWatcher, RecursiveMode, Watcher};
     use std::sync::mpsc::channel;
@@ -122,8 +122,6 @@ pub(crate) async fn run_status(
     // Set up file watcher
     #[cfg(not(target_os = "windows"))]
     let (tx, rx) = channel::<notify::Result<notify::Event>>();
-    #[cfg(target_os = "windows")]
-    let (_tx, rx) = channel::<std::io::Result<()>>();
     #[cfg(not(target_os = "windows"))]
     let mut watcher = RecommendedWatcher::new(
         move |res| {
@@ -147,6 +145,50 @@ pub(crate) async fn run_status(
 
     let mut last_state = state.to_string();
 
+    #[cfg(target_os = "windows")]
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        // Re-read the state file on every tick (polling, no channel).
+        if let Ok(new_state) = std::fs::read_to_string(&state_path) {
+            let new_state = new_state.trim().to_string();
+            if new_state != last_state {
+                if let Some(info) = ext_info.as_mut() {
+                    let current =
+                        config::load_config(None).unwrap_or_else(|_| config.clone());
+                    info.refresh_model_upgrade(&current);
+                }
+                if format == "json" {
+                    let meeting_info =
+                        ext_info.as_ref().map(|_| read_meeting_status_info());
+                    println!(
+                        "{}",
+                        format_state_json(
+                            &new_state,
+                            &icons,
+                            ext_info.as_ref(),
+                            meeting_info.as_ref()
+                        )
+                    );
+                } else {
+                    println!("{}", new_state);
+                }
+                last_state = new_state;
+            }
+        } else if (!state_path.exists() || !is_daemon_running()) && last_state != "stopped" {
+            // Daemon stopped (file deleted or process died).
+            if format == "json" {
+                println!(
+                    "{}",
+                    format_state_json("stopped", &icons, ext_info.as_ref(), None)
+                );
+            } else {
+                println!("stopped");
+            }
+            last_state = "stopped".to_string();
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
     loop {
         match rx.recv_timeout(Duration::from_millis(500)) {
             Ok(Ok(_event)) => {
