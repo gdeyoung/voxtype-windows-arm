@@ -272,7 +272,10 @@ impl WhisperConfig {
 impl Default for WhisperConfig {
     fn default() -> Self {
         Self {
-            mode: None,    // Defaults to Local via effective_mode()
+            #[cfg(target_os = "windows")]
+            mode: Some(WhisperMode::Cli), // Windows: use prebuilt whisper-cli
+            #[cfg(not(target_os = "windows"))]
+            mode: None,                   // Defaults to Local via effective_mode()
             backend: None, // Deprecated alias
             model: "base.en".to_string(),
             language: LanguageConfig::default(),
@@ -305,6 +308,12 @@ impl Default for WhisperConfig {
             remote_api_key: None,
             remote_timeout_secs: None,
             remote_send_auto_language: false,
+            #[cfg(target_os = "windows")]
+            whisper_cli_path: Some(
+                "C:/Users/gregd/AI/voxtype-win/whisper-bin-win-cpu-arm64/Release/whisper-cli.exe"
+                    .to_string(),
+            ),
+            #[cfg(not(target_os = "windows"))]
             whisper_cli_path: None,
         }
     }
