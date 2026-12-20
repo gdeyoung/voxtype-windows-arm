@@ -229,6 +229,9 @@ windows = { version = "0.58", features = [
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Ole",
     "Win32_System_Registry",
+    # GetStdHandle, for the standard handles whose inherit flag is
+    # cleared before the settings window is launched.
+    "Win32_System_Console",
 ] }
 
 [features]
