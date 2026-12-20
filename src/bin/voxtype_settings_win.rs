@@ -33,7 +33,7 @@ use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows::Win32::UI::Controls::{
     InitCommonControlsEx, INITCOMMONCONTROLSEX, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES,
     ICC_TAB_CLASSES, NMHDR, TCM_GETCURSEL, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
@@ -49,12 +49,59 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CB_ADDSTRING, CB_GETCURSEL, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_SETCURSEL, CBS_DROPDOWN,
     CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL, ES_NUMBER, GWLP_USERDATA,
     IDC_ARROW, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, HMENU, SetTimer,
-    PostQuitMessage, CREATESTRUCTW,
+    PostQuitMessage, CREATESTRUCTW, MessageBoxW, MB_ICONERROR, MB_OK,
 };
 
 use voxtype::config::schema::{self, KeySpec, KeyType};
 use voxtype::config::Config;
 use voxtype::config_set;
+
+/// Report a fatal error to the user and exit.
+///
+/// The settings GUI is a windowed app with no console, so a Rust panic
+/// kills the process with nothing on screen: the Start-menu entry appears
+/// to do nothing. A message box is the only way the user finds out why
+/// the window never appeared.
+fn fatal(msg: &str) -> ! {
+    unsafe {
+        let text = Wide::new(msg);
+        let title = Wide::new("Voxtype Settings");
+        MessageBoxW(
+            HWND::default(),
+            text.pcwstr(),
+            title.pcwstr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+    std::process::exit(1);
+}
+
+/// Turn any panic into a message box instead of a silent exit.
+///
+/// The GUI has no console. A panic on the main thread would close the
+/// process and the user would see nothing but a Start-menu entry that
+/// appears to do nothing — no message, no error, no log. One hook covers
+/// every panic site, including the ones that cannot be reached by an
+/// explicit check.
+fn install_panic_dialog() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = format!(
+            "Voxtype Settings hit a problem and has to close.\n\n{info}"
+        );
+        unsafe {
+            let text = Wide::new(&message);
+            let title = Wide::new("Voxtype Settings");
+            MessageBoxW(
+                HWND::default(),
+                text.pcwstr(),
+                title.pcwstr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+        previous(info);
+    }));
+}
 
 /// Set a control's text from a `&str`.
 ///
@@ -624,11 +671,24 @@ fn dynamic_choices(source: &str, cfg: &Config) -> Vec<String> {
 }
 
 fn main() {
+    install_panic_dialog();
+
     unsafe {
+        // The tab and list controls live in comctl32. Load it explicitly
+        // so the classes are registered before the window asks for them:
+        // a class that is missing surfaces as "Cannot find window class"
+        // when the control is created.
+        let _ = LoadLibraryW(Wide::new("comctl32.dll").pcwstr());
         let ice = INITCOMMONCONTROLSEX {
             dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
             dwICC: ICC_STANDARD_CLASSES | ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES,
         };
+        // Registering is best-effort. A FALSE return does not mean the
+        // classes are missing -- it reports that the registration did
+        // not happen, which is not the same thing, and the classes this
+        // window needs are demonstrably present: the tab control and the
+        // list are created a moment later without trouble. Treating it
+        // as fatal kills a window that would have worked.
         let _ = InitCommonControlsEx(&ice);
     }
 
@@ -676,7 +736,7 @@ fn main() {
         RegisterClassW(&wc);
 
         let title = wide("Voxtype Settings");
-        let hwnd = CreateWindowExW(
+        let hwnd = match CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class.pcwstr(),
             PCWSTR(title.as_ptr()),
@@ -689,8 +749,10 @@ fn main() {
             HMENU::default(),
             instance,
             Some(&mut app as *mut App as *const core::ffi::c_void),
-        )
-        .expect("failed to create the settings window");
+        ) {
+            Ok(h) => h,
+            Err(e) => fatal(&format!("could not create the settings window: {e}")),
+        };
         app.hwnd = hwnd;
     }
 
