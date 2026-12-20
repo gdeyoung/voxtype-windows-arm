@@ -595,6 +595,33 @@ pub(crate) async fn dispatch(
             }
         }
 
+        Commands::Settings => {
+            #[cfg(windows)]
+            {
+                // The settings window is a separate binary that sits next
+                // to the daemon, the same way the native OSD overlay does.
+                let window = voxtype::osd::frontend::packaged_binary("voxtype-settings-win.exe")
+                    .or_else(|| which::which("voxtype-settings-win.exe").ok());
+                let Some(window) = window else {
+                    eprintln!(
+                        "voxtype-settings-win.exe not found next to voxtype.exe. \
+                         Reinstall Voxtype, or run the settings window directly."
+                    );
+                    std::process::exit(1);
+                };
+                // Detached: the window is the point of the command, so the
+                // CLI must not wait on it or hold its console open.
+                if let Err(error) = std::process::Command::new(window).spawn() {
+                    eprintln!("could not open the settings window: {error}");
+                    std::process::exit(1);
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                println!("Run `voxtype configure` to edit the settings.");
+            }
+        }
+
         Commands::Status {
             follow,
             format,

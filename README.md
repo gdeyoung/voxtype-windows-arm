@@ -178,6 +178,7 @@ that same file through the same validation the TUI uses, so the two can
 never disagree about what a valid value is.
 
 ```
+voxtype settings             # open the settings window
 voxtype config              # show the resolved config
 voxtype config get engine   # read one key
 voxtype config set engine whisper

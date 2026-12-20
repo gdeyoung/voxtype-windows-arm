@@ -177,6 +177,12 @@ EXAMPLES:
         probe_audio_devices: bool,
     },
 
+    /// Open the settings GUI
+    ///
+    /// Windows has a native settings window. On Linux and macOS the
+    /// settings are edited in the terminal with `voxtype configure`.
+    Settings,
+
     /// Show daemon status (for Waybar/polybar integration)
     Status {
         /// Continuously output status changes as JSON (for Waybar exec)
