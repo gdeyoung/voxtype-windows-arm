@@ -168,6 +168,8 @@ git push port windows-arm --tags
 | `src/output/mod.rs` | `SendInput` text output and the clipboard fallback. |
 | `src/setup/autostart_windows.rs` | The logon entry under `HKCU\...\Run`. |
 | `installer/voxtype.iss` | The Inno Setup script. |
+| `installer/RELEASE_NOTES.md` | The release body. Shared by the CI release job and `publish_release.py`. |
+| `publish_release.py` | Creates the GitHub release and attaches the installer. |
 | `build_release_win.bat` | Release build for the three binaries. |
 | `build_release_all.bat` | Release build plus the installer. |
 
