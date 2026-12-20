@@ -18,7 +18,7 @@ use windows::Win32::System::DataExchange::{
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GMEM_MOVEABLE};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
+    INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY,
     VK_CONTROL, VK_RETURN, VK_V,
 };
 
@@ -84,22 +84,33 @@ impl TextOutput for WindowsOutput {
     }
 }
 
-/// Type `text` with SendInput, one character per event (UNICODE flag).
+/// Type `text` with SendInput, one UTF-16 code unit at a time.
+///
+/// Each unit needs two events: a key-down and a key-up, both flagged
+/// `KEYEVENTF_UNICODE` with `wVk = 0` so Windows delivers the character
+/// instead of looking for a virtual key. Without the flag, `wVk = 0` means
+/// "virtual key 0" and nothing lands in the focused window.
+///
+/// Characters outside the BMP are sent as their UTF-16 surrogate pair, which
+/// is what the window expects to receive.
 fn type_text(text: &str, delay_ms: u64) -> Result<(), OutputError> {
-    for ch in text.chars() {
-        let mut input = INPUT::default();
-        input.r#type = INPUT_KEYBOARD;
-        input.Anonymous.ki = KEYBDINPUT {
+    for unit in text.encode_utf16() {
+        let mut down = INPUT::default();
+        down.r#type = INPUT_KEYBOARD;
+        down.Anonymous.ki = KEYBDINPUT {
             wVk: VIRTUAL_KEY(0),
-            wScan: ch as u16,
-            dwFlags: KEYEVENTF_KEYUP, // UNICODE: the low word is the char code
+            wScan: unit,
+            dwFlags: KEYEVENTF_UNICODE,
             time: 0,
             dwExtraInfo: 0,
         };
-        let count = unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
-        if count != 1 {
+        let mut up = down;
+        up.Anonymous.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+
+        let count = unsafe { SendInput(&[down, up], std::mem::size_of::<INPUT>() as i32) };
+        if count != 2 {
             return Err(OutputError::InjectionFailed(format!(
-                "SendInput returned {count} for {ch:?}"
+                "SendInput returned {count} for U+{unit:04X}"
             )));
         }
         if delay_ms > 0 {
