@@ -352,7 +352,9 @@ impl App {
 
         let mut hint = spec.description.to_string();
         if spec.restart_required {
-            hint.push_str("\n\nTakes effect after the daemon restarts.");
+            hint.push_str(
+                "\n\nTakes effect after the daemon restarts (notification-area icon > Restart Voxtype).",
+            );
         }
         if let Some((k, v)) = &self.pending {
             if *k == spec.key {
@@ -514,7 +516,7 @@ impl App {
             Ok(outcome) => {
                 let mut msg = format!("Saved {key}.");
                 if outcome.restart_required {
-                    msg.push_str(" Restart the daemon for it to take effect.");
+                    msg.push_str(" Restart it from the notification-area icon for it to take effect.");
                 }
                 if let Some(w) = &outcome.warning {
                     msg.push(' ');

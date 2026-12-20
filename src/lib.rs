@@ -87,6 +87,7 @@ pub mod hotkey;
 pub mod hotkey_macos;
 #[cfg(target_os = "windows")]
 pub mod hotkey_windows;
+pub mod instance_lock;
 pub mod language_selection;
 pub mod llm;
 pub mod logging;
@@ -105,16 +106,23 @@ pub mod notification;
 pub mod osd;
 pub mod output;
 pub mod setup;
+#[cfg(target_os = "windows")]
+pub mod settings_win;
 pub mod state;
 pub mod status_json;
 #[cfg(all(test, unix))]
 pub(crate) mod test_support;
 pub mod text;
 pub mod transcribe;
+pub mod tray_state;
 #[cfg(target_os = "linux")]
 pub mod tray;
+#[cfg(target_os = "windows")]
+pub mod tray_windows;
 pub mod tui;
 pub mod vad;
+#[cfg(target_os = "windows")]
+pub mod win_console;
 
 pub use cli::{
     AssistantAction, CalendarAction, Cli, Commands, CompositorType, ConfigAction, HistoryAction,

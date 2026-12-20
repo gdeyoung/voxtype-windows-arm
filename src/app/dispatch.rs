@@ -600,102 +600,10 @@ pub(crate) async fn dispatch(
             {
                 // The settings window is a separate binary that sits next
                 // to the daemon, the same way the native OSD overlay does.
-                let window = voxtype::osd::frontend::packaged_binary("voxtype-settings-win.exe")
-                    .or_else(|| which::which("voxtype-settings-win.exe").ok());
-                let Some(window) = window else {
-                    eprintln!(
-                        "voxtype-settings-win.exe not found next to voxtype.exe. \
-                         Reinstall Voxtype, or run the settings window directly."
-                    );
-                    std::process::exit(1);
-                };
-                // Launch the window through the shell rather than as a
-                // child process.
-                //
-                // `Command::spawn` creates the child with
-                // `bInheritHandles = TRUE`, so every inheritable handle in
-                // this process is duplicated into the window -- including
-                // the caller's pipes. The window then holds them open for
-                // as long as it lives, and a caller that reads this
-                // command's output waits for the window to close instead
-                // of for the command to finish.
-                //
-                // `ShellExecuteW` goes through the shell, which creates
-                // the process without inheriting handles. It also does
-                // the right thing for a GUI: no console, the window comes
-                // up in the user's session, and it survives this process
-                // exiting.
-                use windows::Win32::Foundation::{
-                    GetHandleInformation, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HWND,
-                    SetHandleInformation,
-                };
-                use windows::Win32::System::Console::{
-                    GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-                };
-                use windows::Win32::UI::Shell::ShellExecuteW;
-                use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-                use windows::core::PCWSTR;
-
-                // Stop the window from inheriting this process's standard
-                // handles.
-                //
-                // A process is created with `bInheritHandles = TRUE`, so
-                // every inheritable handle in this process is duplicated
-                // into the window. That includes the pipes the caller
-                // gave us: the window holds them open for as long as it
-                // lives, and a caller reading this command's output waits
-                // for the window to close instead of for the command to
-                // finish.
-                //
-                // Clear the inherit flag on the three standard handles,
-                // launch, and put the flag back. The flag only governs
-                // what a child inherits, so this costs nothing and the
-                // handles still work for this process.
-                let mut restore: Vec<(windows::Win32::Foundation::HANDLE, u32)> = Vec::new();
-                for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-                    let Ok(handle) = (unsafe { GetStdHandle(which) }) else {
-                        continue;
-                    };
-                    let mut flags = 0u32;
-                    if unsafe { GetHandleInformation(handle, &mut flags) }.is_err() {
-                        continue;
-                    }
-                    if flags & HANDLE_FLAG_INHERIT.0 == 0 {
-                        continue;
-                    }
-                    if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)) }.is_ok() {
-                        restore.push((handle, flags));
-                    }
-                }
-
-                let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
-                let path: Vec<u16> = window
-                    .to_string_lossy()
-                    .encode_utf16()
-                    .chain(std::iter::once(0))
-                    .collect();
-                let result = unsafe {
-                    ShellExecuteW(
-                        HWND::default(),
-                        PCWSTR(verb.as_ptr()),
-                        PCWSTR(path.as_ptr()),
-                        PCWSTR::null(),
-                        PCWSTR::null(),
-                        SW_SHOWNORMAL,
-                    )
-                };
-
-                for (handle, flags) in restore {
-                    let _ = unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(flags)) };
-                }
-
-                // ShellExecuteW returns a value above 32 on success and
-                // one of the SE_ERR codes below it on failure.
-                if (result.0 as isize) <= 32 {
-                    eprintln!(
-                        "could not open the settings window (ShellExecuteW error {})",
-                        result.0 as isize
-                    );
+                // The notification-area icon opens it through the same
+                // helper, so both behave identically.
+                if let Err(reason) = voxtype::settings_win::open() {
+                    eprintln!("{}", reason);
                     std::process::exit(1);
                 }
             }

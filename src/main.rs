@@ -52,6 +52,14 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    // The daemon hides its own console when nobody else is using it. That
+    // has to happen before the logging is set up: a console that is about
+    // to be hidden is a console nobody can read the log in.
+    #[cfg(target_os = "windows")]
+    if matches!(cli.command.as_ref(), Some(Commands::Daemon)) {
+        voxtype::win_console::hide_own_console();
+    }
+
     // ureq logs each request's full URL at debug, and a calendar's iCal
     // link is a secret: its debug lines stay off whatever RUST_LOG asks.
     let log_filter = |level: &str| {
@@ -59,7 +67,16 @@ async fn main() -> anyhow::Result<()> {
             .add_directive("ureq=info".parse().expect("a valid directive"))
     };
 
-    if logs_to_stdout(cli.command.as_ref()) {
+    if let Some(file) = daemon_log_file(cli.command.as_ref()) {
+        // The daemon started from Explorer has no console to write to, so
+        // its log goes to a file in the runtime directory. That is the
+        // folder the notification-area menu opens.
+        tracing_subscriber::fmt()
+            .with_env_filter(log_filter(log_level))
+            .with_target(false)
+            .with_writer(std::sync::Mutex::new(file))
+            .init();
+    } else if logs_to_stdout(cli.command.as_ref()) {
         tracing_subscriber::fmt()
             .with_env_filter(log_filter(log_level))
             .with_target(false)
@@ -98,6 +115,47 @@ async fn main() -> anyhow::Result<()> {
             eprintln!("Error: {err:?}");
             exit::without_destructors(1)
         }
+    }
+}
+
+/// The log file for a daemon that has no console to write to.
+///
+/// On Windows the daemon is started at logon by Explorer, which gives it a
+/// console it does not want: the log would go to a window nobody sees, and
+/// would be lost when that window is closed. A daemon without a console
+/// writes to `daemon.log` in the runtime directory instead, which is the
+/// folder the notification-area menu opens.
+///
+/// Returns `None` for every other command, and on every other platform.
+fn daemon_log_file(command: Option<&Commands>) -> Option<std::fs::File> {
+    #[cfg(target_os = "windows")]
+    {
+        if !matches!(command, Some(Commands::Daemon)) {
+            return None;
+        }
+        // A daemon started from a terminal shares that terminal's console
+        // and logs there, where the person running it can see it.
+        if voxtype::win_console::has_visible_console() {
+            return None;
+        }
+        let directory = config::Config::runtime_dir();
+        std::fs::create_dir_all(&directory).ok()?;
+        let path = directory.join("daemon.log");
+        // The log is appended to, so a daemon that runs for months would
+        // grow it without end. Start over when it gets big.
+        if std::fs::metadata(&path).map(|m| m.len() > 2 * 1024 * 1024).unwrap_or(false) {
+            let _ = std::fs::write(&path, b"");
+        }
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .ok()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = command;
+        None
     }
 }
 

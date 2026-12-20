@@ -30,19 +30,8 @@ use crate::text::vocabulary::Vocabulary;
 use crate::text::TextProcessor;
 #[cfg(target_os = "windows")]
 use crate::meeting_compat;
+use crate::instance_lock::InstanceLock;
 use crate::transcribe::{StreamHandle, StreamingEvent, Transcriber};
-#[cfg(unix)]
-use pidlock::Pidlock;
-#[cfg(unix)]
-type InstanceLock = Pidlock;
-#[cfg(not(unix))]
-struct InstanceLock;
-#[cfg(not(unix))]
-impl InstanceLock {
-    fn new(_path: &str) -> Self { Self }
-    fn acquire(&mut self) -> std::result::Result<(), String> { Ok(()) }
-    fn release(&mut self) -> std::result::Result<(), String> { Ok(()) }
-}
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -164,9 +153,8 @@ fn join_error_poisons_engine(e: &tokio::task::JoinError) -> bool {
 /// The tray state for a daemon state. "Ready" would be untrue while the
 /// model the startup preload failed on has not loaded since, so idle shows
 /// the tray's error state until a recording loads it.
-#[cfg(target_os = "linux")]
-fn tray_state_for(state_name: &str, model_failed_at_startup: bool) -> crate::tray::TrayState {
-    use crate::tray::TrayState;
+fn tray_state_for(state_name: &str, model_failed_at_startup: bool) -> crate::tray_state::TrayState {
+    use crate::tray_state::TrayState;
     match TrayState::from_state_name(state_name) {
         TrayState::Idle if model_failed_at_startup => TrayState::Error,
         state => state,
@@ -354,6 +342,48 @@ fn cleanup_pid_file(path: &PathBuf) {
         if let Err(e) = std::fs::remove_file(path) {
             tracing::warn!("Failed to remove PID file: {}", e);
         }
+    }
+}
+
+/// Remove the single-instance lockfile.
+fn cleanup_lock_file(path: &std::path::Path) {
+    if path.exists() {
+        if let Err(e) = std::fs::remove_file(path) {
+            tracing::warn!("Failed to remove the lock file: {}", e);
+        }
+    }
+}
+
+/// Start a fresh copy of the daemon, for the icon's restart action.
+///
+/// The replacement is detached and windowless: it has to outlive this
+/// process, and it must not leave a console window behind. The config path
+/// is carried over, so a daemon running against a custom config comes back
+/// against the same one.
+fn spawn_replacement_daemon(config_path: Option<&std::path::Path>) {
+    let Ok(exe) = std::env::current_exe() else {
+        tracing::warn!("Could not find the voxtype binary to restart it");
+        return;
+    };
+    let mut command = std::process::Command::new(exe);
+    if let Some(path) = config_path {
+        command.arg("--config").arg(path);
+    }
+    command.arg("daemon");
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        command.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+    }
+    match command.spawn() {
+        Ok(_) => tracing::info!("Started a replacement daemon"),
+        Err(e) => tracing::warn!("Could not restart the daemon: {e}"),
     }
 }
 
@@ -1259,6 +1289,10 @@ type HistoryTestEagerLoop = (
 pub struct Daemon {
     config: Config,
     pending_language: Option<Config>,
+    /// Set when the notification-area icon asked for a restart. The daemon
+    /// then shuts down and starts a fresh copy of itself, so a setting that
+    /// needs a restart takes effect without the user hunting for a console.
+    restart_on_exit: bool,
     /// When the `record start` being handled was issued, while that start
     /// runs. Lets a cancel racing the start signal survive the #606
     /// stale-cancel sweep.
@@ -1325,6 +1359,11 @@ pub struct Daemon {
     osd_supervisor_task: Option<tokio::task::JoinHandle<()>>,
     #[cfg(target_os = "linux")]
     tray: Option<crate::tray::TrayRuntime>,
+    /// The Windows notification-area icon. It lives in the daemon because the
+    /// daemon is the thing that is always running, so the icon is the app's
+    /// one front door: clicking it opens the settings window.
+    #[cfg(target_os = "windows")]
+    tray: Option<crate::tray_windows::TrayRuntime>,
     // Model manager for multi-model support
     model_manager: Option<ModelManager>,
     // Rate-limits the notification for a microphone that won't open, so a
@@ -1649,6 +1688,7 @@ impl Daemon {
 
         Self {
             start_request: None,
+            restart_on_exit: false,
             config,
             config_path,
             state_file_path,
@@ -1674,6 +1714,8 @@ impl Daemon {
 
             osd_supervisor_task: None,
             #[cfg(target_os = "linux")]
+            tray: None,
+            #[cfg(target_os = "windows")]
             tray: None,
             pending_language: None,
             model_manager: None,
@@ -1997,10 +2039,48 @@ impl Daemon {
         true
     }
 
+    /// Whether the notification-area icon asked the daemon to quit.
+    ///
+    /// Only Windows has a notification-area icon; the Linux tray is a
+    /// StatusNotifierItem and never asks the daemon to stop.
+    #[cfg(target_os = "windows")]
+    fn quit_requested(&self) -> bool {
+        self.tray
+            .as_ref()
+            .map(|tray| tray.quit_requested())
+            .unwrap_or(false)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn quit_requested(&self) -> bool {
+        false
+    }
+
+    /// Whether the notification-area icon asked the daemon to restart.
+    ///
+    /// A restart is how a setting that needs one takes effect, so the icon
+    /// offers it. Only Windows has a notification-area icon.
+    #[cfg(target_os = "windows")]
+    fn restart_requested(&self) -> bool {
+        self.tray
+            .as_ref()
+            .map(|tray| tray.restart_requested())
+            .unwrap_or(false)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn restart_requested(&self) -> bool {
+        false
+    }
+
     fn show_tray_error(&self) {
         #[cfg(target_os = "linux")]
         if let Some(tray) = &self.tray {
             tray.update(crate::tray::TrayState::Error);
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(tray) = &self.tray {
+            tray.update(crate::tray_state::TrayState::Error);
         }
     }
 
@@ -2008,6 +2088,10 @@ impl Daemon {
     fn update_state(&self, state_name: &str) {
         self.note_idle_transition(state_name);
         #[cfg(target_os = "linux")]
+        if let Some(tray) = &self.tray {
+            tray.update(tray_state_for(state_name, self.model_failed_at_startup));
+        }
+        #[cfg(target_os = "windows")]
         if let Some(tray) = &self.tray {
             tray.update(tray_state_for(state_name, self.model_failed_at_startup));
         }
@@ -6796,6 +6880,14 @@ impl Daemon {
     pub async fn run(&mut self) -> Result<()> {
         tracing::info!("Starting voxtype daemon");
 
+        // When Explorer starts the daemon at logon it gives the process a
+        // console window, and that window would sit on the desktop for the
+        // whole session. Hide it, but only when this process is the only one
+        // attached to the console -- a console shared with a shell belongs to
+        // the person who started the daemon.
+        #[cfg(target_os = "windows")]
+        crate::win_console::hide_own_console();
+
         // Single-instance lock before anything else. Pidlock has no Drop
         // impl, so holding the binding for run()'s lifetime keeps it; a
         // crashed daemon's leftover lockfile is recovered as stale on the
@@ -6939,6 +7031,13 @@ impl Daemon {
         if self.tray.is_none() {
             self.tray =
                 crate::tray::TrayRuntime::start_for_daemon(&self.config, self.config_path.clone());
+        }
+
+        // The Windows notification-area icon. Same rule: the lock is already
+        // held, so a second daemon never registers a second icon.
+        #[cfg(target_os = "windows")]
+        if self.tray.is_none() {
+            self.tray = crate::tray_windows::TrayRuntime::start_for_daemon(&self.config);
         }
 
         // Start the meeting-event broadcaster for the meeting HUD. Bound
@@ -7194,6 +7293,11 @@ impl Daemon {
         // warning lead from the cap, so it needs no per-session reset.
         let mut cap_warned = false;
         let mut transcribing_poll = tokio::time::interval(Duration::from_millis(100));
+        // The notification-area icon asks the daemon to quit from its menu.
+        // An interval, not a `sleep()` arm, so the request is not starved by
+        // the other poll arms.
+        let mut tray_poll = tokio::time::interval(Duration::from_millis(250));
+        tray_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         transcribing_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
         loop {
@@ -8309,6 +8413,19 @@ impl Daemon {
                     break;
                 }
 
+                // Handle a quit or restart request from the notification-area icon.
+                _ = tray_poll.tick() => {
+                    if self.restart_requested() {
+                        tracing::info!("Restarting the daemon on request");
+                        self.restart_on_exit = true;
+                        break;
+                    }
+                    if self.quit_requested() {
+                        tracing::info!("Quit requested from the notification-area icon");
+                        break;
+                    }
+                }
+
                 // Handle graceful shutdown (SIGTERM from systemctl stop)
                 _ = sigterm.recv() => {
                     tracing::info!("Received SIGTERM, shutting down...");
@@ -8359,6 +8476,19 @@ impl Daemon {
             let _ = self.stop_meeting().await;
         }
 
+        // Stop the OSD child before the process exits.
+        //
+        // The supervisor holds the child process handle with `kill_on_drop`,
+        // but the daemon leaves through `process::exit`, which never runs a
+        // destructor — so the handle is never dropped and the overlay
+        // process survives as an orphan with no parent to reap it.
+        if let Some(task) = self.osd_supervisor_task.take() {
+            task.abort();
+            // Await the cancelled task so the runtime drops the future (and
+            // with it the child handle) before the process exits.
+            let _ = task.await;
+        }
+
         // Remove override files on shutdown
         cleanup_profile_override();
 
@@ -8395,6 +8525,18 @@ impl Daemon {
         #[cfg(target_os = "linux")]
         if let Some(tray) = self.tray.take() {
             tray.shutdown().await;
+        }
+
+        // A restart hands the job to a fresh copy of this daemon.
+        //
+        // The lockfile has to go first: the replacement would otherwise find
+        // it still held by this process, see a live owner and refuse to
+        // start. The lock is released here rather than in the drop of the
+        // guard, because this process leaves through `process::exit` and
+        // never runs a destructor.
+        if self.restart_on_exit {
+            cleanup_lock_file(&crate::daemon_status::lock_file_path());
+            spawn_replacement_daemon(self.config_path.as_deref());
         }
 
         tracing::info!("Daemon stopped");
@@ -8444,6 +8586,7 @@ impl Drop for AbortOnDrop {
 
 #[cfg(test)]
 mod tests {
+
     mod history_contracts {
         include!("daemon/history_contract_tests.rs");
     }

@@ -1627,8 +1627,16 @@ pub const CONFIG_KEYS: &[KeySpec] = &[
     ),
     spec(
         "tray.enabled", "tray", "enabled", KeyType::Bool, "Status",
-        "Native system tray",
-        "Show the Linux system tray icon and recording controls. Enabled by default; restart the daemon after changing. Requires a StatusNotifierItem host, such as Omarchy, KDE, Waybar or GNOME AppIndicator.",
+        if cfg!(target_os = "windows") { "Notification-area icon" } else { "Native system tray" },
+        if cfg!(target_os = "windows") {
+            "Show the Windows notification-area icon. Clicking it opens the settings window; \
+             its menu starts and stops dictation and quits the daemon. Enabled by default; \
+             restart the daemon after changing."
+        } else {
+            "Show the Linux system tray icon and recording controls. Enabled by default; restart \
+             the daemon after changing. Requires a StatusNotifierItem host, such as Omarchy, KDE, \
+             Waybar or GNOME AppIndicator."
+        },
     ),
     spec(
         "omarchy.link_settings_plugin",

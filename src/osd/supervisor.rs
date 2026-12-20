@@ -75,6 +75,15 @@ async fn supervise(frontend: Option<OsdFrontend>) {
         let osd_binary = resolve_osd_binary();
         let mut cmd = Command::new(&osd_binary);
         cmd.kill_on_drop(true);
+        // The OSD is a console program, so without this it opens a console
+        // window every time the daemon starts it -- right in the middle of a
+        // recording. `CREATE_NO_WINDOW` gives the child a console with no
+        // window, which keeps its output available to the daemon's pipes.
+        #[cfg(target_os = "windows")]
+        {
+            use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+            cmd.creation_flags(CREATE_NO_WINDOW.0);
+        }
         if let Some(f) = frontend {
             cmd.args(["--frontend", f.as_str()]);
         }

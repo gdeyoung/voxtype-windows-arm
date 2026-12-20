@@ -107,6 +107,18 @@ impl HotkeyListener for WindowsHotkeyListener {
         let cancel_vk = self.cancel_vk;
         let mode = self.mode.clone();
 
+        // The `voxtype record` command, and the notification-area icon, ask
+        // the daemon to record by writing a trigger file. On Linux those
+        // triggers are signals; on Windows they are files, and nothing read
+        // them, so the command did nothing at all. This thread reads them
+        // and turns them into the same events the hook produces.
+        {
+            let tx = tx.clone();
+            let running = running.clone();
+            let mode = mode.clone();
+            std::thread::spawn(move || watch_record_triggers(tx, running, mode));
+        }
+
         let handle = std::thread::spawn(move || {
             eprintln!("[hotkey] Windows hook thread starting");
             // The hook callback must outlive the thread; keep it on the stack.
@@ -378,6 +390,64 @@ impl HotkeyListener for WindowsHotkeyListener {
             let _ = h.join();
         }
         Ok(())
+    }
+}
+
+/// Watch the record trigger files and turn them into hotkey events.
+///
+/// `voxtype record start` writes `start` into the runtime directory and
+/// `voxtype record stop` writes `stop`. The daemon has always understood
+/// those triggers on Linux, where they are signals. On Windows they are
+/// files, and nothing read them, so `voxtype record` did nothing.
+///
+/// Which event a trigger becomes depends on how the hotkey is configured:
+///
+/// * Toggle: a press toggles, so both triggers become a press. The daemon
+///   starts when it is idle and stops when it is recording.
+/// * Push to talk: a press starts and a release stops, so `start` becomes a
+///   press and `stop` becomes a release.
+fn watch_record_triggers(
+    tx: mpsc::Sender<HotkeyEvent>,
+    running: Arc<AtomicBool>,
+    mode: ActivationMode,
+) {
+    let runtime_dir = crate::config::Config::runtime_dir();
+    let start = runtime_dir.join("start");
+    let stop = runtime_dir.join("stop");
+
+    // A trigger left behind by an earlier session would fire on startup.
+    let _ = std::fs::remove_file(&start);
+    let _ = std::fs::remove_file(&stop);
+
+    while running.load(Ordering::SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        let stopping = stop.exists();
+        if !start.exists() && !stopping {
+            continue;
+        }
+        // Take the triggers before acting on them, so each one is acted on
+        // exactly once.
+        let _ = std::fs::remove_file(&start);
+        let _ = std::fs::remove_file(&stop);
+
+        let event = match mode {
+            // Push to talk stops on the release.
+            ActivationMode::PushToTalk if stopping => HotkeyEvent::Released,
+            // Push to talk starts on the press, and toggle stops on the next
+            // press. Everything else is a press.
+            ActivationMode::PushToTalk | ActivationMode::Toggle => HotkeyEvent::Pressed {
+                model_override: None,
+                profile_override: None,
+            },
+        };
+
+        // `blocking_send` rather than `send().await`: this is a plain
+        // thread, not a task, and it must not block a runtime worker.
+        if tx.blocking_send(event).is_err() {
+            // The daemon stopped listening.
+            break;
+        }
     }
 }
 

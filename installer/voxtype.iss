@@ -69,8 +69,14 @@ Name: "{autodesktop}\Voxtype Settings"; Filename: "{app}\{#AppSettingsExeName}";
 [Run]
 ; Register the daemon to start at sign-in so dictation is always available.
 Filename: "{app}\{#AppExeName}"; Parameters: "install"; Flags: runhidden waituntilterminated; Tasks: autostart
+; Start the daemon now, so the notification-area icon is there the moment
+; the install finishes rather than at the next sign-in.
+Filename: "{app}\{#AppExeName}"; Parameters: "daemon"; Flags: runhidden nowait; Tasks: autostart
 ; Open the settings GUI on first run so the user can pick an engine.
 Filename: "{app}\{#AppSettingsExeName}"; Description: "Launch the Voxtype settings"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+; Stop the daemon before its files are removed: Windows will not delete a
+; running executable, and the overlay process would be left behind.
+Filename: "powershell"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-Process voxtype* -ErrorAction SilentlyContinue | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "StopDaemon"
 Filename: "{app}\{#AppExeName}"; Parameters: "uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveStartupEntry"

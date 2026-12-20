@@ -15,6 +15,10 @@ binaries and the installer.
 
 ## What works
 
+- A **notification-area icon** in the system tray, drawn with the native
+  Win32 `Shell_NotifyIconW` API. Clicking it opens the settings window; its
+  menu starts and stops dictation and quits the daemon. It is the app's one
+  front door on Windows — you never open more than one thing.
 - Native Win32 on-screen display (the waveform overlay), written directly
   against the `windows` crate — no Electron, no WPF, no Qt.
 - Global hotkey on the **Copilot key** (the physical key above the arrow
@@ -25,6 +29,57 @@ binaries and the installer.
   config schema the TUI uses.
 - Audio capture, the Whisper/Parakeet transcription engines, and the
   daemon's IPC are the upstream implementation, unchanged.
+
+## The three binaries
+
+The install ships three executables, but they are not three applications to
+open. One of them is the app and the other two are helpers it starts:
+
+| Binary | What it is |
+| --- | --- |
+| `voxtype.exe` | The app: the command line, and the background daemon that holds the hotkey, the overlay and the tray icon |
+| `voxtype-osd-win.exe` | The overlay renderer, a child the daemon supervises so a crash in the drawing code cannot take dictation down |
+| `voxtype-settings-win.exe` | The settings window, launched on demand |
+
+The daemon starts at sign-in and brings up the notification-area icon. That
+icon is the front door: it opens the settings window and carries the
+recording controls. Nothing else needs to be launched by hand.
+
+## The notification-area icon
+
+The daemon owns the icon, because the daemon is the thing that is always
+running. Clicking it opens the settings window. Right-clicking it opens a
+menu:
+
+- **Settings…** — the settings window.
+- **Start dictation** — begins a recording, the same as the hotkey. While a
+  recording is running the item reads **Stop dictation**.
+- **Open logs folder** — the runtime directory, with the daemon's log.
+- **Restart Voxtype** — restarts the daemon, which is how a setting that
+  needs a restart takes effect.
+- **Quit Voxtype** — stops the daemon.
+
+The icon itself shows what the daemon is doing: the idle icon when it is
+ready, the recording icon while it is capturing, and a tooltip that names the
+current state.
+
+## The command line
+
+`voxtype.exe` is also a normal command line, and it talks to the same daemon
+the icon belongs to:
+
+| Command | What it does |
+| --- | --- |
+| `voxtype settings` | Opens the settings window |
+| `voxtype status` | Prints the daemon's state (`idle`, `recording`, …) |
+| `voxtype record start` / `stop` | Starts and stops a recording |
+| `voxtype daemon` | Runs the daemon in the foreground |
+| `voxtype doctor` | Checks the install: engine, hotkey, output method |
+| `voxtype config` | Reads and writes the config file |
+
+The daemon takes a single-instance lock in its runtime directory and writes
+its PID there, which is how these commands find it. A stale lock left by a
+daemon that crashed is reclaimed on the next start.
 
 ## The settings GUI
 
@@ -76,10 +131,11 @@ entry.
 
 ## Use
 
-1. Open **Voxtype Settings** from the Start menu.
-2. Pick a transcription engine and a model on the **Engine** tab.
-3. Press **Save**. The daemon picks the change up on its next start.
-4. Hold the **Copilot key** and speak. Release it and the text lands in
+1. Sign in. The daemon starts and puts an icon in the notification area.
+2. Click that icon to open the settings window.
+3. Pick a transcription engine and a model on the **Engine** tab.
+4. Press **Save**. The daemon picks the change up on its next start.
+5. Hold the **Copilot key** and speak. Release it and the text lands in
    whatever window has focus.
 
 ## Build from source

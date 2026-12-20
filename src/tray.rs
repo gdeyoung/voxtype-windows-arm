@@ -15,43 +15,17 @@ use tokio::{
     sync::{mpsc, watch},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrayState {
-    Idle,
-    Recording,
-    Transcribing,
-    Error,
-    Stopped,
-}
+// The states themselves live in `crate::tray_state` so the Windows
+// notification-area icon can share them; only the StatusNotifierItem mapping
+// is Linux-specific, and it stays here.
+pub use crate::tray_state::TrayState;
 
 impl TrayState {
-    pub fn from_state_name(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "idle" => Self::Idle,
-            "recording" | "streaming" => Self::Recording,
-            "transcribing" | "outputting" | "loading" => Self::Transcribing,
-            "error" => Self::Error,
-            "stopped" => Self::Stopped,
-            other => {
-                tracing::debug!(state = other, "Unknown tray state; showing ready");
-                Self::Idle
-            }
-        }
-    }
     fn sni_status(self) -> Status {
         match self {
             Self::Recording | Self::Error => Status::NeedsAttention,
             Self::Stopped => Status::Passive,
             _ => Status::Active,
-        }
-    }
-    fn tooltip_body(self) -> &'static str {
-        match self {
-            Self::Idle => "Ready",
-            Self::Recording => "Recording...",
-            Self::Transcribing => "Transcribing...",
-            Self::Error => "Dictation failed. Check the Voxtype logs; you can try recording again.",
-            Self::Stopped => "Daemon not running",
         }
     }
 }

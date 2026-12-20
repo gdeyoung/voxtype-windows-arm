@@ -20,11 +20,20 @@
 
 use crate::config::Config;
 
+/// Path to the daemon's single-instance lockfile.
+///
+/// The lockfile and the PID file are the same file: the lock carries the
+/// owner's PID, and that PID is how every external caller finds the
+/// running daemon.
+pub fn lock_file_path() -> std::path::PathBuf {
+    Config::runtime_dir().join("voxtype.lock")
+}
+
 /// Path to the daemon PID file (matches the lockfile the daemon writes via
 /// Pidlock). Every external liveness check resolves through here so a
 /// future rename of the lockfile updates every consumer in one place.
 pub fn pid_file_path() -> std::path::PathBuf {
-    Config::runtime_dir().join("voxtype.lock")
+    lock_file_path()
 }
 
 /// Read the daemon's PID from the lockfile, returning `None` if the file
@@ -57,7 +66,40 @@ pub fn is_running(pid: i32) -> bool {
         // does not deliver a signal, so there's no observable side effect.
         unsafe { libc::kill(pid, 0) == 0 }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        // Windows has no signal 0. Opening the process with query rights and
+        // reading its exit code is the equivalent existence check: a live
+        // process reports STILL_ACTIVE (259), a finished one reports its
+        // exit status. Without this the check degrades to "pid > 0", which
+        // reports a stale lockfile as a live daemon forever.
+        const STILL_ACTIVE: u32 = 259;
+
+        if pid <= 0 {
+            return false;
+        }
+
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        // SAFETY: OpenProcess requests query rights only and the handle is
+        // closed before returning, so no side effect outlives the call.
+        unsafe {
+            match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid as u32) {
+                Ok(handle) => {
+                    let mut exit_code = 0u32;
+                    let alive = GetExitCodeProcess(handle, &mut exit_code).is_ok()
+                        && exit_code == STILL_ACTIVE;
+                    let _ = CloseHandle(handle);
+                    alive
+                }
+                Err(_) => false,
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         pid > 0
     }
@@ -244,6 +286,12 @@ mod tests {
         let from_send = Config::runtime_dir().join("voxtype.lock");
         assert_eq!(canonical, from_send);
     }
+
+    /// Windows answered "is this PID alive?" with `pid > 0`, which reports
+    /// every stale lockfile as a live daemon forever. The check has to
+    /// follow the process table instead.
+    #[cfg(windows)]
+    #[test]
     /// The whole point of the type: a caller must not be able to mistake its
     /// own build for the daemon's. `differs_from_caller` is what a UI keys
     /// off to warn, so it has to be false for every state that is not a
