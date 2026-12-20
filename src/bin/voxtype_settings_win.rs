@@ -26,6 +26,11 @@
 //! Windows-only. The unix build keeps the ratatui TUI.
 
 #![cfg(windows)]
+// A GUI subsystem binary: launched from the Start menu it must not open a
+// console window behind the settings panel. The panic dialog is what
+// reports a failure, since there is nowhere for a panic message to go
+// without a console.
+#![windows_subsystem = "windows"]
 
 use std::path::PathBuf;
 

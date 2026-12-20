@@ -611,7 +611,27 @@ pub(crate) async fn dispatch(
                 };
                 // Detached: the window is the point of the command, so the
                 // CLI must not wait on it or hold its console open.
-                if let Err(error) = std::process::Command::new(window).spawn() {
+                //
+                // The stdio handles have to be dropped explicitly. A child
+                // that inherits them keeps the caller's pipes open, so a
+                // caller that reads the CLI's output waits for the window
+                // to close instead of for the command to finish.
+                let mut command = std::process::Command::new(window);
+                command
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    // Detach from the console: the window must survive the
+                    // CLI exiting, and a Ctrl+C in the terminal must not
+                    // take the window down with it.
+                    const DETACHED_PROCESS: u32 = 0x0000_0008;
+                    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+                    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+                }
+                if let Err(error) = command.spawn() {
                     eprintln!("could not open the settings window: {error}");
                     std::process::exit(1);
                 }
