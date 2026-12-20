@@ -2,6 +2,13 @@
 //! GitHub release. One-shot startup-time call, so we hit the API directly
 //! rather than caching.
 
+/// Repository that publishes the Windows-on-ARM port releases.
+///
+/// Upstream Voxtype's releases are Linux/Wayland builds, so comparing
+/// against them would advertise a download that cannot run here. This port
+/// has its own release line (0.1.x), tracked in its own repo.
+const RELEASE_REPO: &str = "gdeyoung/voxtype-windows-arm";
+
 /// Check for updates by comparing version with GitHub releases
 pub(crate) async fn check_for_updates() -> anyhow::Result<()> {
     let current = env!("CARGO_PKG_VERSION");
@@ -15,9 +22,11 @@ pub(crate) async fn check_for_updates() -> anyhow::Result<()> {
     // allocation just to satisfy clippy on a one-shot startup-time call.
     #[allow(clippy::result_large_err)]
     let result = tokio::task::spawn_blocking(|| {
-        ureq::get("https://api.github.com/repos/peteonrails/voxtype/releases/latest")
-            .set("User-Agent", "voxtype-update-checker")
-            .call()
+        ureq::get(&format!(
+            "https://api.github.com/repos/{RELEASE_REPO}/releases/latest"
+        ))
+        .set("User-Agent", "voxtype-update-checker")
+        .call()
     })
     .await?;
 
@@ -39,10 +48,10 @@ pub(crate) async fn check_for_updates() -> anyhow::Result<()> {
                         current, latest
                     );
                     println!(
-                        "Download: https://github.com/peteonrails/voxtype/releases/tag/{}",
+                        "Download: https://github.com/{RELEASE_REPO}/releases/tag/{}",
                         tag
                     );
-                    println!("Website:  https://voxtype.io/download");
+                    println!("Website:  https://github.com/{RELEASE_REPO}/releases");
 
                     // Show release notes excerpt if available
                     if let Some(body) = release["body"].as_str() {
@@ -67,11 +76,11 @@ pub(crate) async fn check_for_updates() -> anyhow::Result<()> {
         }
         Err(ureq::Error::Status(code, _)) => {
             eprintln!("GitHub API returned status: {}", code);
-            eprintln!("Try again later or check manually: https://github.com/peteonrails/voxtype/releases");
+            eprintln!("Try again later or check manually: https://github.com/{RELEASE_REPO}/releases");
         }
         Err(e) => {
             eprintln!("Failed to check for updates: {}", e);
-            eprintln!("Check manually: https://github.com/peteonrails/voxtype/releases");
+            eprintln!("Check manually: https://github.com/{RELEASE_REPO}/releases");
         }
     }
 

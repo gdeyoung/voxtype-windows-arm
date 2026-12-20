@@ -4,13 +4,16 @@ resolver = "2"
 
 [package]
 name = "voxtype"
-version = "1.3.2"
+# Windows-on-ARM port release line. Upstream Voxtype is 1.3.x and tracks
+# Wayland/Linux; this fork has its own independent version line starting at
+# 0.1.0. Do not sync this number with upstream's Cargo.toml version.
+version = "0.1.0"
 edition = "2021"
 authors = ["Peter Jackson", "Jean-Paul van Tillo", "Máté Rémiás", "Rob Zolkos", "Dan Heuckeroth", "Igor Warzocha", "Julian Kaiser", "Kevin Miller", "konnsim", "reisset", "Zubair", "Loki Coyote", "Umesh", "Barrett Ruth", "André Silva", "Chmouel Boudjnah", "Christopher Albert", "Phuoc Thinh Vu", "Alexander Bosu-Kellett", "ayoahha", "Toizi", "kakapt", "Rinor Maloku", "Sami Jawhar", "jan Lemata", "Kai Stark", "graysky"]
-description = "Push-to-talk voice-to-text for Wayland"
+description = "Push-to-talk voice-to-text for Windows on ARM64"
 license = "MIT"
 readme = "README.md"
-keywords = ["voice", "speech", "whisper", "wayland", "linux"]
+keywords = ["voice", "speech", "whisper", "windows", "arm64"]
 categories = ["multimedia::audio", "accessibility"]
 
 [dependencies]
@@ -213,6 +216,9 @@ windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Controls",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_HiDpi",
     "Win32_System_Threading",
     "Win32_System_LibraryLoader",
@@ -426,7 +432,12 @@ path = "testing/windows/test_output.rs"
 [[bin]]
 name = "voxtype-osd-win"
 path = "src/bin/voxtype_osd_win.rs"
-required-features = []
+
+# Native Windows settings GUI: a Win32 window generated from the config
+# schema. Windows-only.
+[[bin]]
+name = "voxtype-settings-win"
+path = "src/bin/voxtype_settings_win.rs"
 
 # Sidecar that exposes the daemon's audio frame socket as NDJSON on stdout
 # for clients (e.g. Quickshell QML's Process element) that can't read Unix
