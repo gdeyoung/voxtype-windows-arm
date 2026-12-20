@@ -14,6 +14,9 @@ keywords = ["voice", "speech", "whisper", "wayland", "linux"]
 categories = ["multimedia::audio", "accessibility"]
 
 [dependencies]
+# Band-limited sample-rate conversion (48kHz capture -> 16kHz model rate).
+# Pure Rust, so it works on Windows ARM64 as well as unix.
+rubato = "0.16"
 # Async runtime
 tokio = { version = "1", features = ["full", "signal", "sync", "time", "process", "io-util"] }
 
@@ -167,7 +170,6 @@ gtk4-layer-shell = { version = "0.8", optional = true }
 cairo-rs = { version = "0.22", optional = true }
 glib = { version = "0.22", optional = true }
 [target.'cfg(unix)'.dependencies]
-rubato = "0.16"
 notify = "6"
 text-processing-rs = { version = "0.2", optional = true }
 
@@ -211,6 +213,7 @@ windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
     "Win32_System_Threading",
     "Win32_System_LibraryLoader",
     "Win32_System_WindowsProgramming",
@@ -408,6 +411,14 @@ required-features = ["meetings-gtk4"]
 [[bin]]
 name = "voxtype-osd"
 path = "src/bin/voxtype_osd.rs"
+
+# Native Windows overlay: a click-through layered window that draws the
+# live waveform the daemon publishes over its named pipe. Windows-only
+# (the unix frontends are all Wayland/X11), so it is a no-op elsewhere.
+[[bin]]
+name = "voxtype-osd-win"
+path = "src/bin/voxtype_osd_win.rs"
+required-features = []
 
 # Sidecar that exposes the daemon's audio frame socket as NDJSON on stdout
 # for clients (e.g. Quickshell QML's Process element) that can't read Unix

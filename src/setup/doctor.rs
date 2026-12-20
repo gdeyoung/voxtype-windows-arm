@@ -339,6 +339,24 @@ pub fn lard_check(config: &Config, problem: Option<&super::lard::Problem>) -> Op
 /// Can the configured output mode deliver text?
 pub fn output_check(status: &OutputChainStatus, config: &Config) -> Check {
     const ID: &str = "output.method";
+
+    // Windows types through the native SendInput backend (with a clipboard
+    // fallback), so the unix driver chain below — wtype, dotool, xdotool,
+    // wl-copy — does not apply and never reports a false negative.
+    #[cfg(windows)]
+    {
+        let _ = status;
+        let method = match config.output.mode {
+            crate::config::OutputMode::Type => "windows (SendInput)",
+            crate::config::OutputMode::Clipboard => "windows (clipboard)",
+            crate::config::OutputMode::Paste => "windows (clipboard + SendInput)",
+            crate::config::OutputMode::File => "file",
+        };
+        return Check::ok(ID, format!("Output method: {method}"));
+    }
+
+    #[cfg(not(windows))]
+    {
     let primary = super::configured_primary_method(status, &config.output);
 
     let install_hint = match status.display_server {
@@ -377,6 +395,7 @@ pub fn output_check(status: &OutputChainStatus, config: &Config) -> Check {
             install_hint,
         ),
         Some(method) => Check::ok(ID, format!("Output method: {method}")),
+    }
     }
 }
 
@@ -504,6 +523,7 @@ pub fn parse_busctl_has_notifications(text: &str) -> bool {
 ///
 /// Warnings only: the OSD is on by default, dictation works without it, and
 /// a user who never asked for it should not get an error notification.
+#[cfg(not(windows))]
 pub fn osd_check(config: &Config, probe: &dyn crate::osd::frontend::OsdProbe) -> Option<Check> {
     use crate::osd::config::OsdFrontend;
     use crate::osd::frontend;
@@ -568,6 +588,31 @@ pub fn osd_check(config: &Config, probe: &dyn crate::osd::frontend::OsdProbe) ->
             ),
         )
     })
+}
+
+/// Windows ships exactly one OSD frontend: the native overlay built in this
+/// port (`voxtype-osd-win`). The unix frontends (GTK4, native wgpu,
+/// Quickshell) are Wayland/X11 programs, so there is nothing to resolve —
+/// the daemon spawns the Windows overlay directly.
+#[cfg(windows)]
+pub fn osd_check(config: &Config, probe: &dyn crate::osd::frontend::OsdProbe) -> Option<Check> {
+    const ID: &str = "osd.frontend";
+    const INSTALL: &str =
+        "Install a voxtype package that ships the OSD, or set [osd] enabled = false";
+    if !config.osd.enabled {
+        return None;
+    }
+    if probe.find_voxtype_binary("voxtype-osd-win.exe").is_some() {
+        return Some(Check::ok(
+            ID,
+            "OSD frontend: win (native Windows overlay)".to_string(),
+        ));
+    }
+    Some(Check::warn(
+        ID,
+        "OSD is enabled but voxtype-osd-win.exe is not installed",
+        INSTALL,
+    ))
 }
 
 /// Meeting mode captures the loopback with `parec` and finds it with `pactl`.
@@ -1855,6 +1900,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn osd_check_resolves_like_the_daemon() {
         use crate::osd::config::OsdFrontend;
         const ALL: &[&str] = &[
@@ -1917,6 +1963,33 @@ mod tests {
         let check = osd_check(&config, &qs_launcher_only).unwrap();
         assert_eq!(check.severity, Severity::Warn);
         assert!(check.message.contains("qs"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn osd_check_looks_for_the_windows_overlay() {
+        let with_overlay = FakeOsd {
+            bins: &["voxtype-osd-win.exe"],
+            on_path: &[],
+            wayland: false,
+        };
+        let without_overlay = FakeOsd {
+            bins: &[],
+            on_path: &[],
+            wayland: false,
+        };
+        let mut config = Config::default();
+        config.osd.enabled = false;
+        assert!(osd_check(&config, &with_overlay).is_none(), "OSD disabled");
+
+        config.osd.enabled = true;
+        let check = osd_check(&config, &with_overlay).unwrap();
+        assert_eq!(check.severity, Severity::Ok);
+        assert!(check.message.contains("win"));
+
+        let check = osd_check(&config, &without_overlay).unwrap();
+        assert_eq!(check.severity, Severity::Warn);
+        assert!(check.message.contains("voxtype-osd-win.exe"));
     }
 
     #[test]

@@ -17,7 +17,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tokio::io::AsyncReadExt;
+#[cfg(unix)]
 use tokio::net::UnixStream;
+#[cfg(windows)]
+use tokio::net::windows::named_pipe::ClientOptions;
 use tokio::time::sleep;
 
 use crate::audio::levels::{default_socket_path, AudioFrame, FRAME_BYTES, FRAME_HZ};
@@ -172,6 +175,7 @@ pub enum ConnectionOutcome {
 ///
 /// Returns when the connection ends. The caller is expected to sleep and
 /// retry per [`run_ipc_loop`], which composes this with a reconnect delay.
+#[cfg(unix)]
 pub async fn run_one_connection<F>(socket_path: &Path, mut on_frame: F) -> ConnectionOutcome
 where
     F: FnMut(AudioFrame),
@@ -198,6 +202,41 @@ where
             }
             Err(e) => {
                 tracing::warn!("Read error on audio socket: {}", e);
+                return ConnectionOutcome::ReadError;
+            }
+        }
+    }
+}
+
+/// Windows equivalent of [`run_one_connection`]: the same 16-byte frames
+/// arrive over a named pipe instead of a Unix socket.
+#[cfg(windows)]
+pub async fn run_one_connection<F>(socket_path: &Path, mut on_frame: F) -> ConnectionOutcome
+where
+    F: FnMut(AudioFrame),
+{
+    let mut client = match ClientOptions::new().open(socket_path) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::debug!("Cannot connect to {:?}: {}", socket_path, e);
+            return ConnectionOutcome::ConnectFailed;
+        }
+    };
+    tracing::info!("Connected to daemon at {:?}", socket_path);
+
+    let mut buf = [0u8; FRAME_BYTES];
+    loop {
+        match client.read_exact(&mut buf).await {
+            Ok(_) => {
+                let frame = AudioFrame::from_bytes(&buf);
+                on_frame(frame);
+            }
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
+                tracing::info!("Daemon closed the pipe (EOF)");
+                return ConnectionOutcome::Eof;
+            }
+            Err(e) => {
+                tracing::warn!("Read error on audio pipe: {}", e);
                 return ConnectionOutcome::ReadError;
             }
         }

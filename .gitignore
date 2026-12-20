@@ -69,3 +69,6 @@ __pycache__/
 
 # Nested probe crate build cache
 /testing/windows/sniffer/target/
+
+# Leftover standalone key-event sniffer copy (the tracked one lives in testing/windows/sniffer)
+/sniffer/

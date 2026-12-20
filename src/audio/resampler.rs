@@ -17,7 +17,6 @@
 //!    recording stops is still speech. `flush` pads and drains it rather than
 //!    dropping up to one chunk of audio off the end of every recording.
 
-#[cfg(unix)]
 use rubato::{FftFixedIn, Resampler};
 
 /// Input frames handed to rubato per conversion step. Small enough that the
@@ -30,7 +29,6 @@ const CHUNK: usize = 1024;
 /// Feed it whatever the audio callback produces with [`push`](Self::push) and
 /// call [`flush`](Self::flush) once when the stream stops.
 pub struct StreamResampler {
-    #[cfg(unix)]
     inner: Option<FftFixedIn<f32>>,
     /// Input frames not yet consumed by a full conversion step.
     pending: Vec<f32>,
@@ -52,7 +50,6 @@ impl StreamResampler {
             ));
         }
 
-        #[cfg(unix)]
         let inner: Option<FftFixedIn<f32>> = if from_rate == to_rate {
             None
         } else {
@@ -62,15 +59,8 @@ impl StreamResampler {
                 )?,
             )
         };
-        #[cfg(not(unix))]
-        let inner: Option<()> = if from_rate == to_rate {
-            None
-        } else {
-            None
-        };
 
         Ok(Self {
-            #[cfg(unix)]
             inner,
             pending: Vec::with_capacity(CHUNK * 2),
             from_rate,
@@ -83,7 +73,6 @@ impl StreamResampler {
     /// Convert as much of `samples` as forms whole chunks, returning the
     /// output produced. Leftover input is retained for the next call.
     pub fn push(&mut self, samples: &[f32]) -> Vec<f32> {
-        #[cfg(unix)]
         {
         let Some(inner) = self.inner.as_mut() else {
             return samples.to_vec();
@@ -112,16 +101,6 @@ impl StreamResampler {
         self.frames_out += out.len() as u64;
         out
         }
-        #[cfg(not(unix))]
-        {
-        // No FFT resampler on Windows; pass through (rates must match, which
-        // the capture layer guarantees by resampling to the model rate).
-        self.pending.extend_from_slice(samples);
-        self.frames_in += samples.len() as u64;
-        let out = std::mem::take(&mut self.pending);
-        self.frames_out += out.len() as u64;
-        out
-        }
     }
 
     /// Convert whatever input remains, zero-padding to a whole chunk.
@@ -130,7 +109,6 @@ impl StreamResampler {
     /// up to 1024 frames, about 21ms at 48kHz — is silently discarded from
     /// every recording.
     pub fn flush(&mut self) -> Vec<f32> {
-        #[cfg(unix)]
         {
         let ratio = self.to_rate as f64 / self.from_rate as f64;
         let Some(inner) = self.inner.as_mut() else {
@@ -172,12 +150,6 @@ impl StreamResampler {
         out.truncate(owed);
         self.frames_out += out.len() as u64;
         out
-        }
-        #[cfg(not(unix))]
-        {
-        let rest = std::mem::take(&mut self.pending);
-        self.frames_out += rest.len() as u64;
-        rest
         }
     }
 }

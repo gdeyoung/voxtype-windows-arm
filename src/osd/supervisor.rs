@@ -35,6 +35,13 @@ use tokio::task::JoinHandle;
 
 use super::config::OsdFrontend;
 
+// Unix uses the `voxtype-osd` launcher, which picks between the GTK4,
+// native, and Quickshell frontends. Windows has none of those: the
+// native `voxtype-osd-win` overlay is the only frontend, so the
+// supervisor spawns it directly.
+#[cfg(windows)]
+const OSD_BINARY: &str = "voxtype-osd-win.exe";
+#[cfg(not(windows))]
 const OSD_BINARY: &str = "voxtype-osd";
 const RESTART_MIN: Duration = Duration::from_secs(1);
 const RESTART_MAX: Duration = Duration::from_secs(30);

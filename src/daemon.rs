@@ -2041,6 +2041,7 @@ impl Daemon {
     /// Resolve `[osd] frontend` (logging the choice and why, once) and
     /// start the OSD supervisor. Returns the active frontend's name for
     /// `voxtype status`, or "none" when nothing can run.
+    #[cfg(not(windows))]
     fn spawn_osd(&mut self) -> &'static str {
         use osd::config::OsdFrontend;
         let configured = osd::frontend::effective_configured(self.config.osd.frontend);
@@ -2065,6 +2066,17 @@ impl Daemon {
         let forced = (configured == OsdFrontend::Auto).then_some(active);
         self.osd_supervisor_task = Some(osd::supervisor::spawn(forced));
         active.as_str()
+    }
+
+    /// Windows has exactly one OSD frontend: the native overlay built in
+    /// this port (`voxtype-osd-win`). The unix frontends (GTK4, native
+    /// wgpu, Quickshell) are all Wayland/X11, so there is nothing to
+    /// resolve here — the supervisor spawns the Windows overlay directly.
+    #[cfg(windows)]
+    fn spawn_osd(&mut self) -> &'static str {
+        tracing::info!("OSD frontend: win (native Windows overlay)");
+        self.osd_supervisor_task = Some(osd::supervisor::spawn(None));
+        "win"
     }
 
     /// Publish `recording.json` for the session `state` just started, so OSD
@@ -6890,12 +6902,12 @@ impl Daemon {
         let level_socket = audio::levels::default_socket_path();
         match audio::levels::LevelHub::start(level_socket.clone()).await {
             Ok(hub) => {
-                tracing::info!("OSD audio level socket: {:?}", hub.socket_path());
+                tracing::info!("OSD audio level transport: {:?}", hub.socket_path());
                 self.level_hub = Some(hub);
             }
             Err(e) => {
                 tracing::warn!(
-                    "Could not start OSD audio level socket at {:?}: {}",
+                    "Could not start OSD audio level transport at {:?}: {}",
                     level_socket,
                     e
                 );
@@ -8368,7 +8380,7 @@ impl Daemon {
             cleanup_pid_file(path);
         }
 
-        // Remove the OSD audio level socket so a stale path doesn't
+        // Remove the OSD audio level transport so a stale path doesn't
         // confuse the next daemon start.
         if let Some(ref hub) = self.level_hub {
             hub.cleanup();

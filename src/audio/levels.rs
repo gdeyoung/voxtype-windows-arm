@@ -52,6 +52,7 @@
 //! since the alternative is a permanently broken socket.
 
 use super::input_guard::DeadInputGuard;
+#[cfg(unix)]
 use crate::config::Config;
 use std::io;
 use std::path::PathBuf;
@@ -129,7 +130,11 @@ impl AudioFrame {
 #[cfg(unix)]
 const SUBSCRIBER_QUEUE_DEPTH: usize = 30;
 
-/// Default path for the audio-frames socket.
+/// Default path for the audio-frames transport.
+///
+/// Unix: a filesystem socket under the runtime dir. Windows: a named pipe
+/// (see [`windows::pipe_name`]).
+#[cfg(unix)]
 pub fn default_socket_path() -> PathBuf {
     Config::runtime_dir().join("audio.sock")
 }
@@ -483,34 +488,43 @@ async fn run_broadcast_loop(
     }
 }
 
-// Non-unix stubs: the Unix socket hub is unavailable, so FrameSink is a
-// no-op and LevelHub::start returns an error. The LevelBucketer,
-// SpeechTracker, and spawn_* functions still work because they operate
-// on mpsc channels, not sockets.
-#[cfg(not(unix))]
+// Windows: the frames travel over a named pipe instead of a Unix socket.
+// The wire format is identical, so the OSD client code is shared apart
+// from the connect call. See `levels::windows`.
+#[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
+pub use windows::{default_socket_path, FrameSink, LevelHub};
+
+// Fallback for other non-unix targets: no transport is available, so
+// FrameSink is a no-op and LevelHub::start returns an error. The
+// LevelBucketer, SpeechTracker, and spawn_* functions still work because
+// they operate on mpsc channels, not sockets.
+#[cfg(not(any(unix, windows)))]
 #[derive(Clone)]
 pub struct FrameSink {
     _private: (),
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl FrameSink {
     #[inline]
     pub fn publish(&self, _frame: AudioFrame) {}
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 #[derive(Clone)]
 pub struct LevelHub {
     _private: (),
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl LevelHub {
     pub async fn start(_socket_path: PathBuf) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "audio level hub requires a Unix socket",
+            "audio level hub requires a Unix socket or Windows named pipe",
         ))
     }
 
@@ -732,8 +746,18 @@ pub fn spawn_chunk_pump(
         let mut bucketer = LevelBucketer::new();
         let mut frames =
             (sink.is_some() || speech_tracker.is_some()).then(|| Vec::with_capacity(8));
+        let mut published: u64 = 0;
+        let mut chunks: u64 = 0;
 
         while let Some(chunk) = chunk_rx.recv().await {
+            chunks += 1;
+            if chunks == 1 {
+                tracing::debug!(
+                    "Level pump active (sink={}, tracker={})",
+                    sink.is_some(),
+                    speech_tracker.is_some()
+                );
+            }
             if let Some(active_guard) = guard.as_mut() {
                 if active_guard.observe(&chunk) {
                     guard = None;
@@ -752,6 +776,10 @@ pub fn spawn_chunk_pump(
                     }
                     if let Some(sink) = &sink {
                         sink.publish(frame);
+                        published += 1;
+                        if published == 1 {
+                            tracing::debug!("Published first level frame (seq={})", frame.seq);
+                        }
                     }
                 }
             }
