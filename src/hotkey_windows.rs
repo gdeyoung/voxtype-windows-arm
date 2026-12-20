@@ -7,10 +7,14 @@
 //! needed for a low-level hook — it runs in the calling thread and Windows
 //! delivers events to it.
 //!
-//! The Copilot key (VK 0x64) is seen directly by the hook — no PowerToys
-//! remap needed. Any other key Windows reserves can still be reached by
-//! remapping it to an ordinary scancode with PowerToys; the hook then sees
-//! it like any other key. This is the OS-level capture that replaces the pynput layer.
+//! The Copilot key is **not** a single key: most keyboards send
+//! LWin (0x5B) + LShift (0xA0) + F23 (0x86) within ~1 ms, and a few send
+//! VK_LAUNCH_APP1 (0xB6) directly. The hook detects that sequence and
+//! swallows it, then replays it with SendInput if the sequence does not
+//! complete — so a genuine Win press still reaches Windows. Any other key
+//! Windows reserves can be reached by remapping it to an ordinary scancode
+//! with PowerToys; the hook then sees it like any other key. This is the
+//! OS-level capture that replaces the pynput layer.
 
 use crate::config::{ActivationMode, HotkeyConfig};
 use crate::error::{HotkeyError, Result};
@@ -18,12 +22,32 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-use windows::Win32::UI::Input::KeyboardAndMouse::KEYBDINPUT;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput,
+    VIRTUAL_KEY,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, PeekMessageW, PM_REMOVE,
     SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN,
     WM_SYSKEYDOWN, MSG,
 };
+
+/// Marker written into `dwExtraInfo` of the keys we replay with SendInput.
+/// The hook ignores events carrying it, so a replayed Win press is not
+/// swallowed a second time.
+const INJECT_MARKER: usize = 0x564F_5854; // "VOXT"
+
+/// Virtual key the Copilot key uses on keyboards that report it as a
+/// single event instead of the LWin+LShift+F23 sequence.
+const VK_LAUNCH_APP1: u16 = 0xB6;
+
+/// Sentinel virtual key used to select Copilot mode from the config. The
+/// Copilot key never reports 0x64, so it can never collide with a real key.
+const COPILOT_SENTINEL_VK: u16 = 0x64;
+
+/// How long the LWin press is held before it is assumed not to be the
+/// Copilot key (the F23 lands ~1 ms after LWin, so this is generous).
+const CHORD_TIMEOUT_MS: u64 = 50;
 
 /// Hotkey events the Windows listener emits. Matches the Linux/macOS variant
 /// so the daemon's match arms stay platform-agnostic.
@@ -90,16 +114,50 @@ impl HotkeyListener for WindowsHotkeyListener {
                 target_vk,
                 cancel_vk,
                 mode,
-                copilot_chord: target_vk == 0x64, // true if target is Copilot
-                chord_lwin: false,
-                chord_lshift: false,
-                chord_f23: false,
-                chord_timer: None,
+                copilot_chord: target_vk == COPILOT_SENTINEL_VK,
+                pending: Vec::new(),
+                deadline: None,
+                confirmed: false,
             });
             let state_ptr = Arc::new(hook_state);
             static HOOK_STATE: std::sync::OnceLock<Arc<std::sync::Mutex<HookState>>> =
                 std::sync::OnceLock::new();
-            HOOK_STATE.set(state_ptr).ok();
+            HOOK_STATE.set(state_ptr.clone()).ok();
+
+            // Watchdog: if the Copilot sequence never completes (a genuine
+            // Win press), replay the swallowed keys with SendInput so Windows
+            // still sees the press it would normally have seen.
+            let watchdog_state = state_ptr.clone();
+            let watchdog_running = running.clone();
+            std::thread::spawn(move || {
+                while watchdog_running.load(Ordering::SeqCst) {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    let expired = {
+                        let Ok(mut st) = watchdog_state.try_lock() else {
+                            continue;
+                        };
+                        if st.confirmed {
+                            st.deadline = None;
+                            continue;
+                        }
+                        match st.deadline {
+                            Some(deadline) if std::time::Instant::now() > deadline => {
+                                st.deadline = None;
+                                let events = std::mem::take(&mut st.pending);
+                                if events.is_empty() {
+                                    None
+                                } else {
+                                    Some(events)
+                                }
+                            }
+                            _ => None,
+                        }
+                    };
+                    if let Some(events) = expired {
+                        replay_keys(&events);
+                    }
+                }
+            });
 
             // Set VOXTYPE_HOTKEY_DEBUG=1 to log every key event from the hook.
             // WH_KEYBOARD_LL is global, so unconditional logging spams the
@@ -132,59 +190,106 @@ impl HotkeyListener for WindowsHotkeyListener {
                             );
                         }
 
-                        // Copilot chord detection: LWin(0x5B) + LShift(0xA0) + F23(0x86)
-                        // The Copilot key sends these 3 events in rapid succession (~1ms apart).
-                        // We hold LWin for ~50ms; if F23 follows, the whole chord is consumed.
+                        // Copilot key detection.
+                        //
+                        // The Copilot key is not one key: most keyboards send
+                        // LWin(0x5B) + LShift(0xA0) + F23(0x86) within ~1 ms;
+                        // a few send VK_LAUNCH_APP1(0xB6) alone. We swallow the
+                        // sequence so Windows opens neither Start nor Copilot.
+                        // If the sequence does not complete within
+                        // CHORD_TIMEOUT_MS the watchdog replays the swallowed
+                        // keys with SendInput, so a genuine Win press still
+                        // reaches Windows unchanged.
                         if st.copilot_chord {
                             const VK_LWIN: u16 = 0x5B;
                             const VK_LSHIFT: u16 = 0xA0;
                             const VK_F23: u16 = 0x86;
-                            const CHORD_TIMEOUT_MS: u128 = 50;
 
-                            if is_down {
-                                if vk == VK_LWIN && !st.chord_lwin {
-                                    st.chord_lwin = true;
-                                    st.chord_timer = Some(std::time::Instant::now());
-                                } else if vk == VK_LSHIFT && st.chord_lwin && !st.chord_lshift {
-                                    st.chord_lshift = true;
-                                } else if vk == VK_F23 && st.chord_lwin && st.chord_lshift {
-                                    // Chord complete! Fire the hotkey.
-                                    st.chord_f23 = true;
-                                    match st.mode {
-                                        ActivationMode::PushToTalk | ActivationMode::Toggle => {
-                                            if !st.pressed {
-                                                st.pressed = true;
-                                                let _ = st.tx.blocking_send(HotkeyEvent::Pressed {
-                                                    model_override: None,
-                                                    profile_override: None,
-                                                });
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                // Key up
-                                if vk == VK_F23 && st.chord_f23 {
-                                    // F23 released: fire Released
-                                    st.chord_f23 = false;
-                                    st.chord_lwin = false;
-                                    st.chord_lshift = false;
-                                    st.chord_timer = None;
-                                    if st.pressed {
-                                        st.pressed = false;
-                                        let _ = st.tx.blocking_send(HotkeyEvent::Released);
-                                    }
-                                }
+                            // Never re-swallow the keys we replayed ourselves.
+                            if info.dwExtraInfo as usize == INJECT_MARKER {
+                                return unsafe { CallNextHookEx(None, ncode, wparam, lparam) };
                             }
 
-                            // Timeout: if LWin was held but F23 didn't arrive within 50ms,
-                            // reset the chord state (it was a genuine Win press).
-                            if let Some(t) = st.chord_timer {
-                                if !st.chord_f23 && t.elapsed().as_millis() > CHORD_TIMEOUT_MS {
-                                    st.chord_lwin = false;
-                                    st.chord_lshift = false;
-                                    st.chord_timer = None;
+                            let held = |st: &HookState, v: u16| {
+                                st.pending.iter().any(|(p, d)| *p == v && *d)
+                            };
+
+                            if is_down {
+                                match vk {
+                                    VK_LAUNCH_APP1 => {
+                                        // Single-event variant of the Copilot key.
+                                        st.pending.clear();
+                                        st.confirmed = true;
+                                        st.deadline = None;
+                                        if !st.pressed {
+                                            st.pressed = true;
+                                            let _ = st.tx.blocking_send(HotkeyEvent::Pressed {
+                                                model_override: None,
+                                                profile_override: None,
+                                            });
+                                        }
+                                        return LRESULT(1);
+                                    }
+                                    VK_LWIN if !held(&st, VK_LWIN) => {
+                                        // First key of a possible Copilot sequence.
+                                        st.pending.clear();
+                                        st.confirmed = false;
+                                        st.pending.push((vk, true));
+                                        st.deadline = Some(
+                                            std::time::Instant::now()
+                                                + std::time::Duration::from_millis(
+                                                    CHORD_TIMEOUT_MS,
+                                                ),
+                                        );
+                                        return LRESULT(1);
+                                    }
+                                    VK_LSHIFT
+                                        if !st.confirmed
+                                            && held(&st, VK_LWIN)
+                                            && !held(&st, VK_LSHIFT) =>
+                                    {
+                                        st.pending.push((vk, true));
+                                        return LRESULT(1);
+                                    }
+                                    VK_F23 if held(&st, VK_LWIN) && held(&st, VK_LSHIFT) => {
+                                        // Sequence complete: this is the Copilot key.
+                                        st.pending.push((vk, true));
+                                        st.confirmed = true;
+                                        st.deadline = None;
+                                        if !st.pressed {
+                                            st.pressed = true;
+                                            let _ = st.tx.blocking_send(HotkeyEvent::Pressed {
+                                                model_override: None,
+                                                profile_override: None,
+                                            });
+                                        }
+                                        return LRESULT(1);
+                                    }
+                                    VK_LWIN | VK_LSHIFT | VK_F23 if held(&st, vk) => {
+                                        // Auto-repeat of a key we already swallowed.
+                                        return LRESULT(1);
+                                    }
+                                    _ => {}
                                 }
+                            } else if held(&st, vk) {
+                                // Release of a key we swallowed.
+                                if st.confirmed {
+                                    // The sequence was the Copilot key: drop the
+                                    // pending press and swallow the release.
+                                    st.pending.retain(|(p, d)| !(*p == vk && *d));
+                                    if st.pending.is_empty() {
+                                        st.deadline = None;
+                                    }
+                                } else {
+                                    // Not the Copilot key: keep the press and add the
+                                    // release so the replay stays balanced.
+                                    st.pending.push((vk, false));
+                                }
+                                if vk == VK_F23 && st.pressed {
+                                    st.pressed = false;
+                                    let _ = st.tx.blocking_send(HotkeyEvent::Released);
+                                }
+                                return LRESULT(1);
                             }
                         }
 
@@ -223,20 +328,6 @@ impl HotkeyListener for WindowsHotkeyListener {
                                         let _ = st.tx.blocking_send(HotkeyEvent::Released);
                                     }
                                 }
-                            }
-                        }
-                        // Swallow the Copilot chord events (LWin, LShift, F23) so Copilot
-                        // doesn't also open. Return 1 to consume the event.
-                        // Only swallow when the chord is ACTIVE (LWin or LShift or F23 is held).
-                        if st.copilot_chord {
-                            const VK_LWIN: u16 = 0x5B;
-                            const VK_LSHIFT: u16 = 0xA0;
-                            const VK_F23: u16 = 0x86;
-                            let is_chord_key = (vk == VK_LWIN && st.chord_lwin)
-                                || (vk == VK_LSHIFT && st.chord_lshift)
-                                || (vk == VK_F23 && st.chord_f23);
-                            if is_chord_key {
-                                return LRESULT(1);
                             }
                         }
                     }
@@ -296,10 +387,59 @@ struct HookState {
     mode: ActivationMode,
     // Copilot chord detection: LWin(0x5B) + LShift(0xA0) + F23(0x86)
     copilot_chord: bool,
-    chord_lwin: bool,
-    chord_lshift: bool,
-    chord_f23: bool,
-    chord_timer: Option<std::time::Instant>,
+    // Swallowed key events (vk, is_down) awaiting replay, in order, if the
+    // Copilot sequence does not complete within CHORD_TIMEOUT_MS.
+    pending: Vec<(u16, bool)>,
+    // Deadline for the pending sequence.
+    deadline: Option<std::time::Instant>,
+    // The Copilot sequence completed: never replay, and swallow the
+    // matching key releases so Windows never sees an unbalanced key.
+    confirmed: bool,
+}
+
+/// Replay key events we swallowed, so a key the user pressed that turned
+/// out not to be the Copilot key still reaches Windows.
+///
+/// The events carry `INJECT_MARKER` in `dwExtraInfo`; the hook ignores
+/// those, so the replay is not swallowed a second time.
+fn replay_keys(events: &[(u16, bool)]) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY};
+    if events.is_empty() {
+        return;
+    }
+    let mut inputs: Vec<INPUT> = Vec::with_capacity(events.len());
+    for (vk, is_down) in events {
+        let mut flags = KEYBD_EVENT_FLAGS::default();
+        if !is_down {
+            flags |= KEYEVENTF_KEYUP;
+        }
+        // Win and the modifiers live on the extended (0xE0) scan-code page.
+        if matches!(*vk, 0x5B | 0x5C | 0xA0 | 0xA1 | 0xA2 | 0xA3 | 0xA4 | 0xA5) {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        let mut input = INPUT::default();
+        input.r#type = INPUT_KEYBOARD;
+        input.Anonymous.ki = KEYBDINPUT {
+            wVk: VIRTUAL_KEY(*vk),
+            wScan: 0,
+            dwFlags: flags,
+            time: 0,
+            dwExtraInfo: INJECT_MARKER,
+        };
+        inputs.push(input);
+    }
+    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    eprintln!(
+        "[hotkey] replayed {} key event(s) — not the Copilot key ({} sent)",
+        events.len(),
+        sent
+    );
+    if sent as usize != inputs.len() {
+        eprintln!(
+            "[hotkey] replay of {} key event(s) partially failed ({sent} sent)",
+            inputs.len()
+        );
+    }
 }
 
 /// Create a hotkey listener for Windows.
@@ -362,10 +502,11 @@ fn parse_vk(name: &str) -> Option<u16> {
         "F22" => Some(0x85),
         "F23" => Some(0x86),
         "F24" => Some(0x87),
-        // Copilot key (Windows 11 22H2+). VK 0x64 is the "Copilot" virtual
-        // key. The WH_KEYBOARD_LL hook sees it directly — no PowerToys
-        // remap needed.
-        "COPILOT" | "AI" => Some(0x64),
+        // Copilot key (Windows 11 22H2+). The key is not a single VK: most
+        // keyboards send LWin + LShift + F23 in quick succession, a few send
+        // VK_LAUNCH_APP1. COPILOT_SENTINEL_VK selects the sequence detector;
+        // it is never a real key code, so it cannot collide.
+        "COPILOT" | "AI" => Some(COPILOT_SENTINEL_VK),
         _ => {
             // Single letter or digit: 'A'..'Z' -> 0x41.., '0'..'9' -> 0x30..
             let c = name.chars().next()?.to_ascii_uppercase();

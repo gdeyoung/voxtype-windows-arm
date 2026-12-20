@@ -412,6 +412,10 @@ required-features = ["meetings-gtk4"]
 name = "voxtype-osd"
 path = "src/bin/voxtype_osd.rs"
 
+[[bin]]
+name = "test-copilot"
+path = "testing/windows/test_copilot.rs"
+
 # Native Windows overlay: a click-through layered window that draws the
 # live waveform the daemon publishes over its named pipe. Windows-only
 # (the unix frontends are all Wayland/X11), so it is a no-op elsewhere.
