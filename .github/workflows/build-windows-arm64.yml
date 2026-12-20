@@ -44,24 +44,39 @@ jobs:
         with:
           arch: arm64
 
-      # The `ring` crate compiles C for the target. Visual Studio's Build
-      # Tools ship an ARM64 clang, but the cc crate does not look there on
-      # its own, so point it at that clang explicitly.
+      # The `ring` crate compiles C for the target. Visual Studio ships an
+      # ARM64 clang, but the cc crate does not look there on its own, so
+      # point it at that clang explicitly.
+      #
+      # The hosted runner image is "Windows 11 Arm64 with Visual Studio
+      # 2026", whose install directory is versioned 18, not 2022:
+      #   C:\Program Files\Microsoft Visual Studio\18\Enterprise\...
+      # The msvc-dev-cmd step above already exports the exact directory as
+      # llvmArm64, so use that first and fall back to a glob over every
+      # Visual Studio version.
       - name: Locate the ARM64 clang
         id: clang
         shell: pwsh
         run: |
-          $clang = Get-ChildItem `
-            "C:\Program Files (x86)\Microsoft Visual Studio\2022\*\VC\Tools\Llvm\ARM64\bin\clang.exe" `
-            -ErrorAction SilentlyContinue |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $clang) {
-            $clang = Get-ChildItem `
-              "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\Llvm\ARM64\bin\clang.exe" `
-              -ErrorAction SilentlyContinue |
-              Select-Object -First 1 -ExpandProperty FullName
+          $clang = $null
+          if ($env:llvmArm64) {
+            $candidate = Join-Path $env:llvmArm64 "clang.exe"
+            if (Test-Path $candidate) { $clang = $candidate }
           }
-          if (-not $clang) { throw "ARM64 clang not found. Install the ARM64 C++ toolset." }
+          if (-not $clang) {
+            foreach ($root in @(
+                "C:\Program Files\Microsoft Visual Studio",
+                "C:\Program Files (x86)\Microsoft Visual Studio")) {
+              $hit = Get-ChildItem -Path "$root\*\VC\Tools\Llvm\ARM64\bin\clang.exe" `
+                -ErrorAction SilentlyContinue |
+                Select-Object -First 1 -ExpandProperty FullName
+              if ($hit) { $clang = $hit; break }
+            }
+          }
+          if (-not $clang) {
+            throw "ARM64 clang not found. The runner image needs the ARM64 C++ toolset."
+          }
+          Write-Host "ARM64 clang: $clang"
           "path=$clang" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Build release binaries
@@ -76,6 +91,26 @@ jobs:
             --bin voxtype-osd-win `
             --bin voxtype-settings-win
 
+      # The port is ARM64-only. A binary built for the wrong architecture
+      # would install and then fail to start, so check before packaging.
+      - name: Verify the binaries are ARM64
+        shell: pwsh
+        run: |
+          $out = "target\aarch64-pc-windows-msvc\release"
+          foreach ($bin in @("voxtype.exe", "voxtype-osd-win.exe", "voxtype-settings-win.exe")) {
+            $path = Join-Path $out $bin
+            if (-not (Test-Path $path)) { throw "missing $bin" }
+            $bytes = [System.IO.File]::ReadAllBytes($path)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+            # 0xAA64 is IMAGE_FILE_MACHINE_ARM64.
+            if ($machine -ne 0xAA64) {
+              throw "$bin is not ARM64 (machine 0x{0:X4})" -f $machine
+            }
+            Write-Host "$bin : ARM64 ok, $((Get-Item $path).Length) bytes"
+          }
+          & (Join-Path $out "voxtype.exe") --version
+
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
@@ -85,6 +120,7 @@ jobs:
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found" }
           & $iscc installer\voxtype.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
 

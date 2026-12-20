@@ -2,11 +2,16 @@
 
 Push-to-talk voice-to-text for Windows 11 on ARM64 (Snapdragon X, etc.).
 This is a port of [Voxtype](https://github.com/peteonrails/voxtype) — the
-upstream project targets Linux on Wayland. This repository carries the
+upstream project targets Linux and macOS. This repository carries the
 Windows port.
 
 **Version 0.1.0.** The port has its own release line and does not track
 upstream's version numbers.
+
+Only the Windows build lives here. Upstream's macOS, Linux and Nix CI is
+not carried over — it does not apply to this repository, and the port's
+`.github/workflows` holds a single workflow that builds the Windows ARM64
+binaries and the installer.
 
 ## What works
 
@@ -20,6 +25,30 @@ upstream's version numbers.
   config schema the TUI uses.
 - Audio capture, the Whisper/Parakeet transcription engines, and the
   daemon's IPC are the upstream implementation, unchanged.
+
+## The settings GUI
+
+`voxtype-settings-win.exe` opens a window with the whole config schema
+laid out in twelve tabs, driven by the same schema the TUI reads:
+
+| Tab | What it holds |
+| --- | --- |
+| Engine | Transcription engine, model, device, language, and the engine's own options |
+| Hotkey | The built-in hotkey listener and its key chords |
+| Audio | Input device, sample rate, channels, and the VAD-adjacent audio options |
+| Output | Delivery mode, the type-in delay, and the clipboard fallback |
+| Text Cleanup | The post-transcription cleanup passes |
+| VAD | Voice activity detection thresholds |
+| Meeting | Meeting mode and its related settings |
+| History | Dictation history capture |
+| Notifications | Desktop and sound notifications |
+| OSD | The on-screen display overlay |
+| Status | Tray icon and status reporting |
+| Advanced | GPU isolation and other uncommon settings |
+
+Pick a key, edit it on the right, press **Save**. The daemon picks the
+change up on its next start. **Reload** re-reads the file from disk.
+
 
 ## What does not work yet
 
@@ -60,7 +89,7 @@ entry.
 | Tool | Version | Notes |
 | --- | --- | --- |
 | Rust | stable | `rustup target add aarch64-pc-windows-msvc` |
-| Visual Studio 2022 Build Tools | 2022 | with the **ARM64 C++ build tools** workload |
+| Visual Studio Build Tools | 2022 or 2026 | with the **ARM64 C++ build tools** workload |
 | Inno Setup | 6.x | `winget install JRSoftware.InnoSetup` — only needed for the installer |
 
 The `ring` crate compiles C for the target and does not find Visual
