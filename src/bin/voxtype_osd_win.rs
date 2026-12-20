@@ -19,6 +19,7 @@ use std::sync::Mutex;
 
 use voxtype::audio::levels::AudioFrame;
 use voxtype::osd::ipc::{run_one_connection, ConnectionOutcome, FrameRing};
+use voxtype::osd::visual::{project_envelope, waveform_level};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
@@ -67,6 +68,15 @@ static LAST_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 static LOGGED_PLACEMENT: AtomicBool = AtomicBool::new(false);
 /// Number of frames pushed to the compositor.
 static PRESENTS: AtomicU32 = AtomicU32::new(0);
+static TICKS: AtomicU32 = AtomicU32::new(0);
+static IPC_FRAMES: AtomicU64 = AtomicU64::new(0);
+static PRESENT_FAILS: AtomicU32 = AtomicU32::new(0);
+
+/// Verbose overlay diagnostics (`VOXTYPE_OSD_DEBUG=1`).
+fn debug_enabled() -> bool {
+    static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DEBUG.get_or_init(|| std::env::var_os("VOXTYPE_OSD_DEBUG").is_some())
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -192,6 +202,10 @@ fn ipc_thread() {
         loop {
             let outcome = run_one_connection(&path, |frame: AudioFrame| {
                 LAST_FRAME_MS.store(now_ms(), Ordering::Relaxed);
+                let n = IPC_FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+                if debug_enabled() && (n == 1 || n % 100 == 0) {
+                    eprintln!("voxtype-osd-win: ipc frame {n} (seq={})", frame.seq);
+                }
                 if let Ok(mut ring) = FRAMES.lock() {
                     if ring.is_none() {
                         *ring = Some(FrameRing::for_window(2.8));
@@ -207,7 +221,12 @@ fn ipc_thread() {
                 // The daemon closed the pipe: it is gone. Exit and let the
                 // supervisor restart us.
                 ConnectionOutcome::Eof => return,
-                _ => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+                _ => {
+                    eprintln!(
+                        "voxtype-osd-win: ipc connection ended ({outcome:?}), reconnecting"
+                    );
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
             }
         }
     });
@@ -244,8 +263,16 @@ unsafe extern "system" fn wnd_proc(
 /// fresh frame and push it to the compositor.
 #[cfg(windows)]
 unsafe fn tick(hwnd: HWND) {
+    let ticks = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
     let last = LAST_FRAME_MS.load(Ordering::Relaxed);
     let active = last != 0 && now_ms().saturating_sub(last) < IDLE_HIDE_MS;
+    if ticks % 60 == 0 && debug_enabled() {
+        eprintln!(
+            "voxtype-osd-win: tick {ticks} active={active} last={last} ipc_frames={} presents={}",
+            IPC_FRAMES.load(Ordering::Relaxed),
+            PRESENTS.load(Ordering::Relaxed)
+        );
+    }
 
     if !active {
         if VISIBLE.swap(0, Ordering::Relaxed) == 1 {
@@ -322,10 +349,12 @@ unsafe fn place() -> (i32, i32, i32, i32, f32) {
 unsafe fn present(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, buf: &[u8]) {
     let screen_dc = GetDC(HWND::default());
     if screen_dc.is_invalid() {
+        report_present_failure("GetDC");
         return;
     }
     let mem_dc = CreateCompatibleDC(screen_dc);
     if mem_dc.is_invalid() {
+        report_present_failure("CreateCompatibleDC");
         let _ = ReleaseDC(HWND::default(), screen_dc);
         return;
     }
@@ -413,6 +442,17 @@ unsafe fn present(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, buf: &[u8]) {
     let _ = ReleaseDC(HWND::default(), screen_dc);
 }
 
+/// Report a presentation failure without flooding the log.
+fn report_present_failure(stage: &str) {
+    let n = PRESENT_FAILS.fetch_add(1, Ordering::Relaxed) + 1;
+    if n <= 3 || n % 100 == 0 {
+        eprintln!(
+            "voxtype-osd-win: present failed at {stage} (failures={n}) last_error={:?}",
+            unsafe { windows::Win32::Foundation::GetLastError() }
+        );
+    }
+}
+
 /// Composite a source colour over the destination using premultiplied
 /// alpha (what `UpdateLayeredWindow` expects with `ULW_ALPHA`).
 fn blend(buf: &mut [u8], idx: usize, r: u8, g: u8, b: u8, a: f32) {
@@ -458,7 +498,22 @@ fn inside_rounded(x: i32, y: i32, w: i32, h: i32, r: i32) -> bool {
     dx * dx + dy * dy <= r * r
 }
 
-/// Render the waveform into a premultiplied BGRA buffer.
+/// Number of waveform columns across the panel.
+const WAVEFORM_COLUMNS: usize = 64;
+
+/// How much history the waveform shows, in level frames (100 Hz, so 280
+/// frames is 2.8 seconds).
+const WAVEFORM_WINDOW_FRAMES: f64 = 280.0;
+
+/// Display gain applied on top of the shared curve's neutral setting.
+///
+/// The shared curve puts its floor at -48 dBFS, which a laptop mic only
+/// reaches in a shout: normal speech peaks around -40 dBFS and would draw
+/// as a sliver. 12 dB of extra gain moves the floor to -60 dBFS and full
+/// scale to -12 dBFS, so ordinary speech fills a readable part of the card.
+const WAVEFORM_GAIN_DB: f32 = 12.0;
+
+/// Draw the waveform panel into the premultiplied BGRA buffer.
 fn render(frames: &[AudioFrame], buf: &mut [u8], w: usize, h: usize, scale: f32) {
     buf.fill(0);
 
@@ -506,53 +561,67 @@ fn render(frames: &[AudioFrame], buf: &mut [u8], w: usize, h: usize, scale: f32)
     let mid = area_y0 + area_h / 2.0;
     let half_max = area_h / 2.0;
 
-    // Visible window of frames.
-    let window = (2.8 * 100.0) as usize;
-    let start = frames.len().saturating_sub(window);
-    let visible = &frames[start..];
+    // Scrolling envelope, projected with the same shared math the Linux
+    // frontends use: the newest `WAVEFORM_WINDOW_FRAMES` frames land on
+    // pixel columns, oldest on the left.
+    let columns = project_envelope(
+        &frames,
+        WAVEFORM_COLUMNS,
+        WAVEFORM_WINDOW_FRAMES,
+        0.0,
+    );
+    let step = area_w / WAVEFORM_COLUMNS as f32;
+    let bar_w = (step * 0.55).max(1.0);
 
-    let bars = 56usize;
-    let per_bar = (visible.len() as f32 / bars as f32).max(1.0);
-    let step = area_w / bars as f32;
-    let bar_w = (step - 1.0 * scale).max(1.0);
+    // Dim zero line so the panel reads as a waveform display at rest.
+    let base_y = mid.round() as i32;
+    let x_lo = area_x0 as i32;
+    let x_hi = (area_x0 + area_w) as i32;
+    for px in x_lo..x_hi {
+        if px < 0 || px as usize >= w {
+            continue;
+        }
+        if base_y < 0 || base_y as usize >= h {
+            continue;
+        }
+        blend(
+            buf,
+            base_y as usize * w + px as usize,
+            COLOR_BAR_COOL.0,
+            COLOR_BAR_COOL.1,
+            COLOR_BAR_COOL.2,
+            0.18,
+        );
+    }
 
-    for bar in 0..bars {
-        let b0 = (bar as f32 * per_bar) as usize;
-        let b1 = (((bar + 1) as f32 * per_bar) as usize)
-            .max(b0 + 1)
-            .min(visible.len());
-        if b0 >= visible.len() {
-            break;
-        }
-        let mut amp = 0.0f32;
-        let mut hot = 0.0f32;
-        for f in &visible[b0..b1] {
-            let a = ((f.max - f.min).abs() * 0.5).clamp(0.0, 1.0);
-            amp = amp.max(a);
-            hot = hot.max(((f.peak_dbfs + 60.0) / 60.0).clamp(0.0, 1.0));
-        }
-        if amp <= 0.001 {
+    for (col, column) in columns.iter().enumerate() {
+        // Signed display heights: `max` is the top of the bar, `min` the
+        // bottom, both relative to the centre line.
+        let top = waveform_level(column.max, WAVEFORM_GAIN_DB);
+        let bottom = waveform_level(column.min, WAVEFORM_GAIN_DB);
+        if top <= 0.002 && bottom >= -0.002 {
             continue;
         }
 
         // Cool green at low levels, amber when the signal is hot.
-        let color = if hot > 0.75 {
+        let level = top.max(-bottom);
+        let color = if level > 0.75 {
             COLOR_BAR_HOT
         } else {
             COLOR_BAR_COOL
         };
 
-        let x_center = area_x0 + (bar as f32 + 0.5) * step;
-        let hh = (amp * half_max).max(0.75);
+        let x_center = area_x0 + (col as f32 + 0.5) * step;
         let half_w = bar_w / 2.0;
         let x_start = (x_center - half_w).floor() as i32;
         let x_end = (x_center + half_w).ceil() as i32;
+        let y_start = (mid - top * half_max).floor() as i32;
+        let y_end = (mid - bottom * half_max).ceil() as i32;
+
         for px in x_start..x_end {
             if px < 0 || px as usize >= w {
                 continue;
             }
-            let y_start = (mid - hh).floor() as i32;
-            let y_end = (mid + hh).ceil() as i32;
             for py in y_start..y_end {
                 if py < 0 || py as usize >= h {
                     continue;
@@ -562,3 +631,87 @@ fn render(frames: &[AudioFrame], buf: &mut [u8], w: usize, h: usize, scale: f32)
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: usize = 630;
+    const H: usize = 133;
+    const SCALE: f32 = 1.75;
+
+    fn frames(amplitude: f32, count: u32) -> Vec<AudioFrame> {
+        (0..count)
+            .map(|seq| AudioFrame {
+                seq,
+                min: -amplitude,
+                max: amplitude,
+                peak_dbfs: if amplitude > 0.0 {
+                    20.0 * amplitude.log10()
+                } else {
+                    -120.0
+                },
+            })
+            .collect()
+    }
+
+    /// Rows that hold a bright waveform pixel (not the dim zero line).
+    fn waveform_rows(buf: &[u8]) -> Vec<usize> {
+        let mut rows = Vec::new();
+        for y in 0..H {
+            for x in 0..W {
+                let i = (y * W + x) * 4;
+                let b = buf[i];
+                let g = buf[i + 1];
+                let r = buf[i + 2];
+                let a = buf[i + 3];
+                if a > 100 && g > 120 && g > r + 40 && g > b + 40 {
+                    rows.push(y);
+                }
+            }
+        }
+        rows
+    }
+
+    fn render_to_buf(frames: &[AudioFrame]) -> Vec<u8> {
+        let mut buf = vec![0u8; W * H * 4];
+        render(frames, &mut buf, W, H, SCALE);
+        buf
+    }
+
+    /// A laptop mic at normal speaking distance peaks around -40 dBFS.
+    /// That has to draw a clearly visible band, not a flat line: the old
+    /// linear-amplitude rendering made ordinary speech look like silence.
+    #[test]
+    fn quiet_speech_draws_a_visible_waveform() {
+        let buf = render_to_buf(&frames(0.01, 280));
+        let rows = waveform_rows(&buf);
+        assert!(!rows.is_empty(), "no waveform pixels drawn for -40 dBFS");
+        let extent = rows.iter().max().unwrap() - rows.iter().min().unwrap() + 1;
+        assert!(
+            extent >= 24,
+            "waveform spans only {extent} rows; expected a clearly visible band"
+        );
+    }
+
+    /// The noise floor must stay out of the way.
+    #[test]
+    fn noise_floor_draws_nothing() {
+        let buf = render_to_buf(&frames(0.0001, 280));
+        assert!(
+            waveform_rows(&buf).is_empty(),
+            "noise floor should not draw waveform pixels"
+        );
+    }
+
+    /// Silence keeps the panel alive with the dim zero line only.
+    #[test]
+    fn silence_draws_only_the_zero_line() {
+        let buf = render_to_buf(&frames(0.0, 280));
+        assert!(
+            waveform_rows(&buf).is_empty(),
+            "silence should not draw waveform pixels"
+        );
+    }
+}
+

@@ -45,9 +45,11 @@ const VK_LAUNCH_APP1: u16 = 0xB6;
 /// Copilot key never reports 0x64, so it can never collide with a real key.
 const COPILOT_SENTINEL_VK: u16 = 0x64;
 
-/// How long the LWin press is held before it is assumed not to be the
-/// Copilot key (the F23 lands ~1 ms after LWin, so this is generous).
-const CHORD_TIMEOUT_MS: u64 = 50;
+/// How long to wait for the rest of the Copilot sequence after the first
+/// key. Real keyboards deliver all three events within a millisecond or
+/// two; 120 ms leaves room for a slow or loaded system without making a
+/// genuine Win press feel laggy.
+const CHORD_TIMEOUT_MS: u64 = 120;
 
 /// Hotkey events the Windows listener emits. Matches the Linux/macOS variant
 /// so the daemon's match arms stay platform-agnostic.
