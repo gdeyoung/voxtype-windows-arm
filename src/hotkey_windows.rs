@@ -322,12 +322,15 @@ fn parse_vk(name: &str) -> Option<u16> {
         "ENTER" => Some(VK_RETURN.0 as u16),
         "SCROLLLOCK" => Some(VK_SCROLL.0 as u16),
         "PAUSE" => Some(VK_PAUSE.0 as u16),
-        "LEFTCTRL" | "CTRL" => Some(VK_CONTROL.0 as u16),
-        "RIGHTCTRL" => Some(VK_CONTROL.0 as u16),
-        "LEFTALT" | "ALT" => Some(VK_MENU.0 as u16),
-        "RIGHTALT" => Some(VK_MENU.0 as u16),
-        "LEFTSHIFT" | "SHIFT" => Some(VK_SHIFT.0 as u16),
-        "RIGHTSHIFT" => Some(VK_SHIFT.0 as u16),
+        "LEFTCTRL" | "CTRL" => Some(VK_LCONTROL.0 as u16),
+        "RIGHTCTRL" => Some(VK_RCONTROL.0 as u16),
+        // The generic VK_MENU (0x12) / VK_CONTROL (0xA2) / VK_SHIFT (0xA0)
+        // constants are menu-accelerator values — the keyboard hook reports
+        // the hardware VKs (0xA4/0xA5, 0xA1/0xA3, 0xA0/0xA1), so match those.
+        "LEFTALT" | "ALT" => Some(VK_LMENU.0 as u16),
+        "RIGHTALT" => Some(VK_RMENU.0 as u16),
+        "LEFTSHIFT" | "SHIFT" => Some(VK_LSHIFT.0 as u16),
+        "RIGHTSHIFT" => Some(VK_RSHIFT.0 as u16),
         "LEFTWIN" | "SUPER" | "WIN" => Some(VK_LWIN.0 as u16),
         "RIGHTWIN" => Some(VK_RWIN.0 as u16),
         "CAPSLOCK" => Some(VK_CAPITAL.0 as u16),
@@ -344,18 +347,21 @@ fn parse_vk(name: &str) -> Option<u16> {
         "F10" => Some(VK_F10.0 as u16),
         "F11" => Some(VK_F11.0 as u16),
         "F12" => Some(VK_F12.0 as u16),
-        "F13" => Some(0x6D),
-        "F14" => Some(0x6E),
-        "F15" => Some(0x6F),
-        "F16" => Some(0x70),
-        "F17" => Some(0x71),
-        "F18" => Some(0x72),
-        "F19" => Some(0x73),
-        "F20" => Some(0x74),
-        "F21" => Some(0x75),
-        "F22" => Some(0x76),
-        "F23" => Some(0x77),
-        "F24" => Some(0x78),
+        // Hardware VKs for F13-F24 are 0x7C-0x87 (the old 0x6D-0x78 values
+        // were ASCII 'm'-'x' — keys never reported them). Numeric literals:
+        // the windows crate lacks VK_F24 in some versions.
+        "F13" => Some(0x7C),
+        "F14" => Some(0x7D),
+        "F15" => Some(0x7E),
+        "F16" => Some(0x7F),
+        "F17" => Some(0x80),
+        "F18" => Some(0x81),
+        "F19" => Some(0x82),
+        "F20" => Some(0x83),
+        "F21" => Some(0x84),
+        "F22" => Some(0x85),
+        "F23" => Some(0x86),
+        "F24" => Some(0x87),
         // Copilot key (Windows 11 22H2+). VK 0x64 is the "Copilot" virtual
         // key. The WH_KEYBOARD_LL hook sees it directly — no PowerToys
         // remap needed.
