@@ -15,6 +15,10 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# The release job uploads the installer to the release for the tag.
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build (aarch64-pc-windows-msvc)
@@ -136,4 +140,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: installer/output/*.exe
-          generate_release_notes: true
+          # The body lives in the repo so the CI release job and
+          # publish_release.py publish exactly the same text. Generating
+          # the notes here instead would replace the written body with an
+          # auto-generated commit list on every re-cut.
+          body_path: installer/RELEASE_NOTES.md
+          fail_on_unmatched_files: true
