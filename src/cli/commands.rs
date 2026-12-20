@@ -249,4 +249,14 @@ EXAMPLES:
 
     /// Check for updates
     CheckUpdate,
+
+    /// Register Voxtype to start automatically at logon (Windows)
+    ///
+    /// Adds a per-user entry under
+    /// HKCU\Software\Microsoft\Windows\CurrentVersion\Run. No
+    /// administrator rights are required.
+    Install,
+
+    /// Remove the logon entry created by `voxtype install` (Windows)
+    Uninstall,
 }

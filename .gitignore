@@ -72,3 +72,6 @@ __pycache__/
 
 # Leftover standalone key-event sniffer copy (the tracked one lives in testing/windows/sniffer)
 /sniffer/
+
+# Windows-on-ARM port: the built installer
+/installer/output/

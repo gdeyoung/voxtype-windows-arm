@@ -689,6 +689,29 @@ pub(crate) async fn dispatch(
         Commands::CheckUpdate => {
             check_for_updates().await?;
         }
+
+        #[cfg(windows)]
+        Commands::Install => {
+            let command = setup::autostart_windows::install()?;
+            println!("Voxtype will start automatically at logon.");
+            println!("  {command}");
+        }
+
+        #[cfg(windows)]
+        Commands::Uninstall => {
+            if setup::autostart_windows::uninstall()? {
+                println!("Removed the Voxtype logon entry.");
+            } else {
+                println!("No Voxtype logon entry was present.");
+            }
+        }
+
+        #[cfg(not(windows))]
+        Commands::Install | Commands::Uninstall => {
+            return Err(anyhow::anyhow!(
+                "`voxtype install` and `voxtype uninstall` are Windows-only.                  On Linux, use `voxtype setup systemd`."
+            ));
+        }
     }
 
     Ok(())

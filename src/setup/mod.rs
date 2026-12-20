@@ -14,6 +14,8 @@
 pub mod accel;
 #[cfg(target_os = "macos")]
 pub mod app_bundle;
+#[cfg(windows)]
+pub mod autostart_windows;
 pub mod binary;
 pub mod compositor;
 pub mod dms;
