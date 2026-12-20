@@ -161,6 +161,16 @@ struct App {
     tab: HWND,
     /// Handle of the list control.
     list: HWND,
+    /// The tab index the list was last built for.
+    ///
+    /// `TCN_SELCHANGE` is the fast path, but a notification can be missed:
+    /// the tab control posts it to the parent, and a parent that is busy
+    /// rebuilding its own controls can drop it. The status poll already
+    /// runs once a second, so it also compares the tab index against this
+    /// and rebuilds the list if they disagree. The GUI then always shows
+    /// the section that is actually selected, even if the notification
+    /// never arrived.
+    shown_tab: i32,
     /// Handle of the status text.
     status: HWND,
     /// Handle of the detail editor.
@@ -231,6 +241,7 @@ impl App {
     /// Rebuild the list of settings for the selected section.
     fn refresh_list(&mut self) {
         let section = self.current_section();
+        self.shown_tab = self.tab_index();
         self.visible = self
             .specs
             .iter()
@@ -637,6 +648,7 @@ fn main() {
         pending: None,
         tab: HWND::default(),
         list: HWND::default(),
+        shown_tab: -1,
         status: HWND::default(),
         editor: HWND::default(),
         label: HWND::default(),
@@ -953,6 +965,14 @@ unsafe extern "system" fn window_proc(
         WM_TIMER => {
             if wparam.0 == TIMER_STATUS {
                 if let Some(app) = app_from(hwnd) {
+                    // Catch a tab change whose notification never arrived.
+                    // `refresh_list` is a no-op when the tab has not
+                    // changed, so this costs one message per second.
+                    if app.tab_index() != app.shown_tab {
+                        app.selected = None;
+                        app.pending = None;
+                        app.refresh_list();
+                    }
                     update_status_line(app);
                 }
             }
