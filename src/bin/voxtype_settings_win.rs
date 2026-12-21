@@ -1,5 +1,5 @@
 //! Windows ARM64 settings GUI — a native Win32 window generated from the
-//! same `CONFIG_KEYS` schema the TUI and `voxtype config set` use.
+//! same config schema the TUI and `voxtype config set` use.
 //!
 //! Why a separate binary rather than a daemon subcommand: the daemon runs
 //! as a background scheduled task with no console. The settings window is a
@@ -13,11 +13,19 @@
 //! from `voxtype configure` the moment a key is added upstream. Here the
 //! panel is built by walking `schema::scalar_keys()`, so it cannot drift.
 //!
-//! Layout is a two-pane master/detail: a tab strip picks the section, the
-//! list below shows every setting in that section with its current value,
-//! and the right pane edits the selected setting with a control matched to
-//! its type — a checkbox for a bool, a dropdown for a closed enum, a text
-//! field otherwise.
+//! Layout is a three-pane Fluent-style editor: a navigation rail (an
+//! owner-drawn listbox) picks the section, a middle owner-drawn list shows
+//! every setting in that section with its current value on the right, and a
+//! card-based detail pane on the right edits the selected setting with a
+//! control matched to its type — a checkbox for a bool, a dropdown for a
+//! closed enum, a text field otherwise. A remote-engine key (address or
+//! port) edits the address and port together, with Browse and Test
+//! connection in an Actions card.
+//!
+//! The visual language is a dark theme drawn with GDI: Segoe UI Variable
+//! Text at four roles (title, strong, body, caption), rounded cards, an
+//! accent bar on the selected row, and a DWM dark title bar. The window is
+//! per-monitor DPI aware and relaid out on `WM_SIZE`.
 //!
 //! Value edits are validated with `schema::validate_value` and written with
 //! `config_set::set_key`, so the GUI accepts exactly the values
@@ -32,41 +40,117 @@
 // without a console.
 #![windows_subsystem = "windows"]
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
-use windows::Win32::UI::Controls::{
-    InitCommonControlsEx, INITCOMMONCONTROLSEX, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES,
-    ICC_TAB_CLASSES, NMHDR, TCM_GETCURSEL, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
-    BST_CHECKED, BST_UNCHECKED, TCIF_TEXT, TCITEMW,
+use windows::Win32::Foundation::{
+    BOOL, COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, TRUE, WPARAM,
 };
+use windows::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR,
+    DWMWA_USE_IMMERSIVE_DARK_MODE,
+};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, CreateFontW, CreatePen, CreateRoundRectRgn, CreateSolidBrush, DeleteObject,
+    DrawTextW, EndPaint, FillRect, FillRgn, FrameRgn, GetTextExtentPoint32W, InvalidateRect,
+    LineTo, MoveToEx, SelectObject,
+    ScreenToClient, SetBkMode, SetTextColor, SetViewportOrgEx, CLEARTYPE_QUALITY, DEFAULT_CHARSET, DEFAULT_PITCH, FF_DONTCARE,
+    FW_NORMAL, FW_SEMIBOLD, HBRUSH, HDC, HFONT, HGDIOBJ, OPAQUE, PAINTSTRUCT, PS_SOLID,
+    TRANSPARENT,
+    DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_TOP,
+    DT_VCENTER, DT_WORDBREAK,
+};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+};
+use windows::Win32::UI::Controls::{
+    InitCommonControlsEx, SetWindowTheme, DRAWITEMSTRUCT, EM_SETSEL, INITCOMMONCONTROLSEX,
+    ICC_STANDARD_CLASSES, MEASUREITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED,
+};
+use windows::Win32::UI::HiDpi::{
+    GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetWindowLongPtrW, RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowTextW, ShowWindow, TranslateMessage, MSG, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH,
-    WM_NOTIFY, WM_TIMER, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_CLIENTEDGE,
-    WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    EnumChildWindows, GetClientRect, GetMessageW, GetParent, GetWindowRect,
+    GetWindowLongPtrW, LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW,
+    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, SetTimer,
+    ShowWindow, TranslateMessage,    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
     CB_ADDSTRING, CB_GETCURSEL, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_SETCURSEL, CBS_DROPDOWN,
-    CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL, ES_NUMBER, GWLP_USERDATA,
-    IDC_ARROW, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, HMENU, SetTimer,
-    PostQuitMessage, CREATESTRUCTW, MessageBoxW, MB_ICONERROR, MB_OK,
+CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL, ES_NUMBER,
+    GWLP_USERDATA, HMENU, IDC_ARROW, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL,
+    MB_ICONERROR, MB_OK, MessageBoxW, MINMAXINFO, MSG, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE,
+    WINDOW_STYLE,
+    WNDCLASSW, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_PRINT,
+    WM_PRINTCLIENT, PRF_CHILDREN, PRF_CLIENT, PRF_ERASEBKGND, PRF_NONCLIENT,
+    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM,
+    WM_ERASEBKGND, WM_GETMINMAXINFO, WM_GETTEXT, WM_GETTEXTLENGTH, WM_MEASUREITEM,
+    WM_NCHITTEST, WM_PAINT, WM_SETFONT, WM_SETICON, WM_SIZE, WM_TIMER, WS_CHILD, WS_CLIPCHILDREN,
+    WS_CLIPSIBLINGS, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL, HTTRANSPARENT,
+    HWND_TOP, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
 };
 
 use voxtype::config::schema::{self, KeySpec, KeyType};
 use voxtype::config::Config;
 use voxtype::config_set;
 
+// --- Theme (COLORREF values are 0x00BBGGRR) --------------------------------
+const C_BG: u32 = 0x1F1F1F;
+const C_RAIL: u32 = 0x202020;
+const C_CARD: u32 = 0x242424;
+const C_CARD_BORDER: u32 = 0x323232;
+const C_LIST_SEL: u32 = 0x2D2D2D;
+const C_ACCENT: u32 = 0x00D47800; // #0078D4
+const C_TEXT: u32 = 0xFFFFFF;
+const C_TEXT_2: u32 = 0xC5C5C5;
+const C_TEXT_3: u32 = 0x8A8A8A;
+const C_FIELD: u32 = 0x1B1B1B;
+const C_FIELD_BORDER: u32 = 0x3A3A3A;
+
+// --- Layout, in logical pixels (scaled by DPI / 96) -------------------------
+const PAD: i32 = 24;
+const GAP: i32 = 12;
+const RAIL_W: i32 = 184;
+const LIST_W: i32 = 340;
+const TOP: i32 = 16;
+const BOTTOM_H: i32 = 44;
+const FIELD_H: i32 = 32;
+const ROW_H: i32 = 40;
+const CARD_RADIUS: i32 = 8;
+
+// --- Control identifiers -----------------------------------------------------
+const ID_RAIL: usize = 100;
+const ID_LIST: usize = 101;
+const ID_SEARCH: usize = 102;
+const ID_EDITOR: usize = 103;
+const ID_EDITOR2: usize = 104;
+const ID_BROWSE: usize = 105;
+const ID_TEST: usize = 106;
+const ID_APPLY: usize = 107;
+const ID_REVERT: usize = 108;
+
+/// Timer that polls the daemon's state file to show live status.
+const TIMER_STATUS: usize = 1;
+
+/// A worker thread finished a connection test and posted this message.
+const WM_TEST_DONE: u32 = 0x8001;
+
+/// Window class name.
+const CLASS_NAME: &str = "VoxtypeSettingsWindow";
+
+/// The class of the painted field that covers a drop-down.
+const OVERLAY_CLASS: &str = "VoxtypeFieldOverlay";
+
+/// The placeholder shown in the search field when it is empty.
+const SEARCH_PLACEHOLDER: &str = "Find a setting";
+
 /// Report a fatal error to the user and exit.
-///
-/// The settings GUI is a windowed app with no console, so a Rust panic
-/// kills the process with nothing on screen: the Start-menu entry appears
-/// to do nothing. A message box is the only way the user finds out why
-/// the window never appeared.
 fn fatal(msg: &str) -> ! {
     unsafe {
         let text = Wide::new(msg);
@@ -82,12 +166,6 @@ fn fatal(msg: &str) -> ! {
 }
 
 /// Turn any panic into a message box instead of a silent exit.
-///
-/// The GUI has no console. A panic on the main thread would close the
-/// process and the user would see nothing but a Start-menu entry that
-/// appears to do nothing — no message, no error, no log. One hook covers
-/// every panic site, including the ones that cannot be reached by an
-/// explicit check.
 fn install_panic_dialog() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -109,34 +187,10 @@ fn install_panic_dialog() {
 }
 
 /// Set a control's text from a `&str`.
-///
-/// `PCWSTR` borrows its buffer, so the buffer has to stay alive across the
-/// call. A helper returning a `PCWSTR` would dangle the moment the helper
-/// returned, so the buffer is bound inside a block that lives to the end
-/// of the statement.
-macro_rules! set_text {
-    ($hwnd:expr, $text:expr) => {{
-        let buf = wide($text);
-        let _ = unsafe { SetWindowTextW($hwnd, PCWSTR(buf.as_ptr())) };
-    }};
+fn set_text(hwnd: HWND, text: &str) {
+    let buf = wide(text);
+    let _ = unsafe { SetWindowTextW(hwnd, PCWSTR(buf.as_ptr())) };
 }
-
-
-/// Control identifiers.
-const ID_TAB: usize = 100;
-const ID_LIST: usize = 101;
-const ID_APPLY: usize = 102;
-const ID_REVERT: usize = 103;
-const ID_STATUS: usize = 104;
-const ID_EDITOR: usize = 105;
-const ID_LABEL: usize = 106;
-const ID_HINT: usize = 107;
-
-/// Timer that polls the daemon's state file to show live status.
-const TIMER_STATUS: usize = 1;
-
-/// Window class name.
-const CLASS_NAME: &str = "VoxtypeSettingsWindow";
 
 /// How a key is rendered in the detail pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,10 +216,32 @@ fn control_kind(spec: &KeySpec) -> ControlKind {
         KeyType::String => ControlKind::Text,
         KeyType::Enum { choices, open } => ControlKind::Choice { choices, open },
         KeyType::DynamicEnum { source } => ControlKind::Dynamic { source },
-        // Map-valued keys are not edited per-row: the panel shows the
-        // scalar keys only, and `text.replacements` is edited as a whole.
         KeyType::MapString => ControlKind::Text,
     }
+}
+
+/// Does this setting point at a file or directory?
+fn wants_browse(spec: &KeySpec) -> bool {
+    spec.key.ends_with("_path")
+        || spec.key.ends_with("_dir")
+        || spec.key.ends_with("_file")
+        || spec.key.ends_with(".model")
+}
+
+/// Does this setting name a remote service that can be probed?
+fn wants_connection_test(spec: &KeySpec) -> bool {
+    matches!(
+        spec.key,
+        "whisper.remote_endpoint"
+            | "whisper.remote_host"
+            | "whisper.remote_port"
+            | "meeting.summary.remote_endpoint"
+    )
+}
+
+/// Is this key one of the remote-engine address/port pair?
+fn is_remote_pair_key(key: &str) -> bool {
+    key == "whisper.remote_host" || key == "whisper.remote_port"
 }
 
 /// Format a resolved config value as the text a list row shows.
@@ -179,9 +255,17 @@ fn display_value(value: &serde_json::Value) -> String {
     }
 }
 
+/// The text a list row shows for a value: "(not set)" when empty.
+fn display_or_unset(value: &str) -> String {
+    if value.is_empty() {
+        "(not set)".to_string()
+    } else {
+        value.to_string()
+    }
+}
+
 /// Parse the text an editor produced back into the string form the config
-/// file wants. Bools are normalized to `true`/`false` because TOML rejects
-/// other spellings.
+/// file wants.
 fn normalize_input(kind: &ControlKind, raw: &str) -> String {
     match kind {
         ControlKind::Checkbox => {
@@ -195,6 +279,22 @@ fn normalize_input(kind: &ControlKind, raw: &str) -> String {
     }
 }
 
+/// The four typographic roles, rebuilt at each DPI.
+struct Fonts {
+    body: HFONT,
+    strong: HFONT,
+    cap: HFONT,
+    title: HFONT,
+}
+
+/// The cached GDI brushes handed back from `WM_CTLCOLOR*`.
+struct Brushes {
+    field: HBRUSH,
+    rail: HBRUSH,
+    list: HBRUSH,
+    card: HBRUSH,
+}
+
 /// The panel's state.
 struct App {
     /// The config file being edited.
@@ -203,39 +303,63 @@ struct App {
     cfg: Config,
     /// Every spec, in schema order.
     specs: Vec<&'static KeySpec>,
-    /// The specs shown in the list, i.e. those in the selected section.
+    /// The specs shown in the list, i.e. those in the selected section
+    /// matching the search query.
     visible: Vec<&'static KeySpec>,
     /// The spec currently open in the detail pane.
     selected: Option<&'static KeySpec>,
-    /// The value staged for the selected spec, if the user changed it.
-    pending: Option<(String, String)>,
-    /// Handle of the tab control.
-    tab: HWND,
-    /// Handle of the list control.
+    /// Staged edits that are not on disk yet: config key -> new value.
+    pending: BTreeMap<String, String>,
+    /// Handle of the navigation rail listbox.
+    rail: HWND,
+    /// Handle of the key/value listbox.
     list: HWND,
-    /// The tab index the list was last built for.
-    ///
-    /// `TCN_SELCHANGE` is the fast path, but a notification can be missed:
-    /// the tab control posts it to the parent, and a parent that is busy
-    /// rebuilding its own controls can drop it. The status poll already
-    /// runs once a second, so it also compares the tab index against this
-    /// and rebuilds the list if they disagree. The GUI then always shows
-    /// the section that is actually selected, even if the notification
-    /// never arrived.
-    shown_tab: i32,
-    /// Handle of the status text.
-    status: HWND,
-    /// Handle of the detail editor.
+    /// The rail index the list was last built for.
+    shown_section: i32,
+    /// The search field.
+    search: HWND,
+    /// True while the search field shows its placeholder text.
+    search_placeholder: bool,
+    /// The current search query (empty when not filtering).
+    query: String,
+    /// The value editor for the primary field.
     editor: HWND,
-    /// Handle of the detail label.
-    label: HWND,
-    /// Handle of the detail hint text.
-    hint: HWND,
+    /// The painted field drawn over the primary editor when it is a
+    /// drop-down, so the combo's own light chrome is hidden.
+    overlay: HWND,
+    /// The value editor for the companion field (remote port).
+    editor2: HWND,
+    /// The spec the primary editor edits.
+    ed_spec: Option<&'static KeySpec>,
+    /// The spec the companion editor edits.
+    ed_spec2: Option<&'static KeySpec>,
+    /// The Browse button.
+    browse: HWND,
+    /// The Test connection button.
+    test: HWND,
+    /// The Save button.
+    apply: HWND,
+    /// The Revert button.
+    revert: HWND,
+    /// Typography.
+    fonts: Fonts,
+    /// Cached brushes.
+    brushes: Brushes,
+    /// The current window DPI.
+    dpi: u32,
     /// Handle of the main window.
     hwnd: HWND,
+    /// The transient message shown in the bottom bar's left half.
+    message: String,
+    /// The daemon state shown in the bottom bar's right half.
+    daemon_text: String,
+    /// The detail description text, including restart/unsaved notes.
+    desc_text: String,
     /// Set while a window-proc handler is running, so a notification that
     /// arrives mid-handler does not re-enter and alias the `App` borrow.
     busy: bool,
+    /// The outcome of the last connection test, filled by a worker thread.
+    test_result: Arc<Mutex<Option<String>>>,
 }
 
 impl App {
@@ -244,16 +368,13 @@ impl App {
         if let Ok(cfg) = voxtype::config::load_config(Some(&self.config_path)) {
             self.cfg = cfg;
         }
-        self.pending = None;
+        self.pending.clear();
         self.refresh_list();
         self.refresh_detail();
+        self.update_save_state();
     }
 
     /// Whether a key should be shown for the current config.
-    ///
-    /// Mirrors the TUI's rules: a key gated on an engine only shows while
-    /// that engine is selected, a key needing an uncompiled feature is
-    /// hidden, and an ONNX-only key is hidden when a `.gguf` model is in use.
     fn spec_is_applicable(&self, s: &KeySpec) -> bool {
         if let Some(engine) = s.engine {
             if self.cfg.engine.name() != engine {
@@ -274,15 +395,15 @@ impl App {
         true
     }
 
-    /// The section currently selected in the tab control.
-    fn current_section(&self) -> Option<&'static str> {
-        let idx = self.tab_index();
-        schema::SECTIONS.get(idx as usize).copied()
+    /// The index of the rail's selected row.
+    fn rail_index(&self) -> i32 {
+        unsafe { SendMessageW(self.rail, LB_GETCURSEL, None, None).0 as i32 }
     }
 
-    fn tab_index(&self) -> i32 {
-        let r = unsafe { SendMessageW(self.tab, TCM_GETCURSEL, None, None) };
-        r.0 as i32
+    /// The section currently selected in the rail.
+    fn current_section(&self) -> Option<&'static str> {
+        let idx = self.rail_index();
+        schema::SECTIONS.get(idx as usize).copied()
     }
 
     /// The current on-disk value of a spec.
@@ -290,22 +411,40 @@ impl App {
         display_value(&schema::resolve(spec.key, &self.cfg).unwrap_or(serde_json::Value::Null))
     }
 
+    /// The value shown for a spec: the staged one when it differs.
+    fn shown_value(&self, spec: &KeySpec) -> String {
+        match self.pending.get(spec.key) {
+            Some(staged) => staged.clone(),
+            None => self.current_value(spec),
+        }
+    }
+
+    /// Does a spec match the current search query?
+    fn matches_query(&self, s: &KeySpec) -> bool {
+        if self.query.is_empty() {
+            return true;
+        }
+        let q = self.query.to_ascii_lowercase();
+        s.label.to_ascii_lowercase().contains(&q) || s.key.to_ascii_lowercase().contains(&q)
+    }
+
     /// Rebuild the list of settings for the selected section.
     fn refresh_list(&mut self) {
         let section = self.current_section();
-        self.shown_tab = self.tab_index();
+        self.shown_section = self.rail_index();
         self.visible = self
             .specs
             .iter()
             .copied()
-            .filter(|s| Some(s.section) == section && self.spec_is_applicable(s))
+            .filter(|s| {
+                Some(s.section) == section && self.spec_is_applicable(s) && self.matches_query(s)
+            })
             .collect();
 
         unsafe {
             SendMessageW(self.list, LB_RESETCONTENT, None, None);
             for spec in &self.visible {
-                let value = self.current_value(spec);
-                let text = wide(&format!("{}  —  {}", spec.label, value));
+                let text = wide(spec.label);
                 SendMessageW(
                     self.list,
                     LB_ADDSTRING,
@@ -322,33 +461,46 @@ impl App {
             .and_then(|s| self.visible.iter().position(|v| v.key == s.key));
         let row = keep.or(if self.visible.is_empty() { None } else { Some(0) });
         self.selected = row.and_then(|r| self.visible.get(r).copied());
-        unsafe {
-            if let Some(r) = row {
-                SendMessageW(self.list, LB_SETCURSEL, WPARAM(r), None);
-            }
+        if let Some(r) = row {
+            self.select_row(r as i32);
         }
         self.refresh_detail();
+    }
+
+    /// The specs of the remote address/port pair, when the selected key is
+    /// one of them.
+    fn remote_pair(&self, spec: &KeySpec) -> Option<(&'static KeySpec, &'static KeySpec)> {
+        if !is_remote_pair_key(spec.key) {
+            return None;
+        }
+        let host = self.specs.iter().find(|s| s.key == "whisper.remote_host")?;
+        let port = self.specs.iter().find(|s| s.key == "whisper.remote_port")?;
+        Some((host, port))
     }
 
     /// Rebuild the detail pane for the selected setting.
     fn refresh_detail(&mut self) {
         let Some(spec) = self.selected else {
-            set_text!(self.label, "No setting selected.");
-            set_text!(self.hint, "");
+            self.ed_spec = None;
+            self.ed_spec2 = None;
+            self.desc_text = "Choose a setting in the middle list to change it.".to_string();
             unsafe {
                 let _ = ShowWindow(self.editor, SW_HIDE);
+                let _ = ShowWindow(self.editor2, SW_HIDE);
+                let _ = ShowWindow(self.browse, SW_HIDE);
+                let _ = ShowWindow(self.test, SW_HIDE);
             }
+            self.layout();
             return;
         };
 
-        let kind = control_kind(spec);
-        let current = self.current_value(spec);
-        let staged = self
-            .pending
-            .as_ref()
-            .filter(|(k, _)| *k == spec.key)
-            .map(|(_, v)| v.clone())
-            .unwrap_or_else(|| current.clone());
+        // The remote address/port pair edits two keys together; every other
+        // key edits a single field.
+        let pair = self.remote_pair(spec);
+        let (primary, primary_kind) = match pair {
+            Some((host, _port)) => (host, control_kind(host)),
+            None => (spec, control_kind(spec)),
+        };
 
         let mut hint = spec.description.to_string();
         if spec.restart_required {
@@ -356,56 +508,94 @@ impl App {
                 "\n\nTakes effect after the daemon restarts (notification-area icon > Restart Voxtype).",
             );
         }
-        if let Some((k, v)) = &self.pending {
-            if *k == spec.key {
-                hint.push_str(&format!("\n\nUnsaved change: {v}"));
+        if let Some(v) = self.pending.get(spec.key) {
+            hint.push_str(&format!("\n\nNot saved yet: {v}"));
+        }
+        if wants_connection_test(spec) {
+            hint.push_str(
+                "\n\nUse Test connection to check that the address answers before you rely on it.",
+            );
+        }
+        self.desc_text = hint;
+
+        self.ed_spec = Some(primary);
+        self.build_editor(self.editor, ID_EDITOR, primary, &primary_kind, &self.shown_value(primary));
+
+        if let Some((_host, port)) = pair {
+            self.ed_spec2 = Some(port);
+            let kind = control_kind(port);
+            self.build_editor(self.editor2, ID_EDITOR2, port, &kind, &self.shown_value(port));
+            unsafe {
+                let _ = ShowWindow(self.editor2, SW_SHOW);
+            }
+        } else {
+            self.ed_spec2 = None;
+            unsafe {
+                let _ = ShowWindow(self.editor2, SW_HIDE);
             }
         }
 
-        set_text!(self.label, spec.label);
-        set_text!(self.hint, &hint);
-
-        // The editor's type depends on the key, so the control is rebuilt
-        // whenever the selection changes type.
-        self.build_editor(spec, &kind, &staged);
+        unsafe {
+            let _ = ShowWindow(self.browse, if wants_browse(spec) { SW_SHOW } else { SW_HIDE });
+            let _ = ShowWindow(
+                self.test,
+                if wants_connection_test(spec) {
+                    SW_SHOW
+                } else {
+                    SW_HIDE
+                },
+            );
+        }
+        self.layout();
     }
 
-    /// Create the editor control matching the key's type.
-    fn build_editor(&mut self, spec: &KeySpec, kind: &ControlKind, current: &str) {
+    /// Create (or recreate) a single editor control for a spec.
+    fn build_editor(&mut self, slot: HWND, id: usize, spec: &KeySpec, kind: &ControlKind, current: &str) {
         unsafe {
-            // Destroy the previous editor before making a new one.
-            if !self.editor.is_invalid() {
-                let _ = DestroyWindow(self.editor);
+            if !slot.is_invalid() {
+                let _ = DestroyWindow(slot);
             }
 
-            let (class, style, ex_style) = match kind {
+            let (class, style) = match kind {
+                // WS_CLIPSIBLINGS keeps the check box from painting over
+                // the overlay that draws the box over it.
                 ControlKind::Checkbox => (
                     Wide::new("Button"),
-                    WINDOW_STYLE((BS_AUTOCHECKBOX as u32) | WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0),
-                    WINDOW_EX_STYLE(0),
+                    WINDOW_STYLE(
+                        BS_AUTOCHECKBOX as u32
+                            | WS_CHILD.0
+                            | WS_VISIBLE.0
+                            | WS_TABSTOP.0
+                            | WS_CLIPSIBLINGS.0,
+                    ),
                 ),
-                ControlKind::Choice { open, .. } => (
+                // Every enum uses the editable drop-down style. Its
+                // creation height sets the height of the dropped list, and
+                // the closed field is laid out at the field height
+                // afterwards. A closed enum is still checked against its
+                // choices when the value is saved.
+                // WS_CLIPSIBLINGS keeps the dropdown from painting over
+                // the overlay that draws the field over it. Without it a
+                // later repaint of the combo wipes the field out.
+                ControlKind::Choice { .. } => (
                     Wide::new("ComboBox"),
                     WINDOW_STYLE(
                         WS_CHILD.0
                             | WS_VISIBLE.0
                             | WS_TABSTOP.0
-                            | if *open {
-                                CBS_DROPDOWN as u32
-                            } else {
-                                CBS_DROPDOWNLIST as u32
-                            },
+                            | WS_CLIPSIBLINGS.0
+                            | CBS_DROPDOWN as u32,
                     ),
-                    WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0),
                 ),
-                // A dynamic enum is always editable: its choices are
-                // discovered at runtime, so the list can never be closed.
                 ControlKind::Dynamic { .. } => (
                     Wide::new("ComboBox"),
                     WINDOW_STYLE(
-                        WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | CBS_DROPDOWN as u32,
+                        WS_CHILD.0
+                            | WS_VISIBLE.0
+                            | WS_TABSTOP.0
+                            | WS_CLIPSIBLINGS.0
+                            | CBS_DROPDOWN as u32,
                     ),
-                    WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0),
                 ),
                 ControlKind::Text | ControlKind::Number => (
                     Wide::new("Edit"),
@@ -419,32 +609,32 @@ impl App {
                                 ES_AUTOHSCROLL as u32
                             },
                     ),
-                    WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0),
                 ),
             };
 
-            // A checkbox carries its label as its window text; every other
-            // control leaves the title empty.
             let title = match kind {
-                ControlKind::Checkbox => Wide::new(spec.label),
+                ControlKind::Checkbox => Wide::new("Enabled"),
                 _ => Wide::new(""),
             };
 
-            self.editor = CreateWindowExW(
-                ex_style,
+            // A dropdown's creation height sets its dropped-list height, so
+            // it is created tall and laid out at the closed field height.
+            let create_h = match kind {
+                ControlKind::Choice { .. } | ControlKind::Dynamic { .. } => self.px(220),
+                _ => self.px(FIELD_H),
+            };
+
+            let editor = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
                 class.pcwstr(),
                 title.pcwstr(),
                 style,
-                575,
-                60,
-                405,
-                match kind {
-                    ControlKind::Checkbox => 24,
-                    ControlKind::Choice { .. } | ControlKind::Dynamic { .. } => 405,
-                    _ => 24,
-                },
+                0,
+                0,
+                200,
+                create_h,
                 self.hwnd,
-                HMENU(ID_EDITOR as *mut _),
+                HMENU(id as *mut _),
                 None,
                 None,
             )
@@ -452,90 +642,1005 @@ impl App {
 
             match kind {
                 ControlKind::Checkbox => {
-                    set_checkbox(self.editor, current.eq_ignore_ascii_case("true"));
+                    set_checkbox(editor, current.eq_ignore_ascii_case("true"));
                 }
                 ControlKind::Choice { choices, open } => {
                     for choice in *choices {
-                        combo_add(self.editor, choice);
+                        combo_add(editor, choice);
                     }
                     match choices.iter().position(|c| *c == current) {
-                        Some(idx) => combo_select(self.editor, idx as i32),
+                        Some(idx) => combo_select(editor, idx as i32),
                         None if *open => {
-                            // An open enum allows values outside the preset
-                            // list; show the current one so it stays visible.
-                            let idx = combo_add(self.editor, current);
-                            combo_select(self.editor, idx);
+                            let idx = combo_add(editor, current);
+                            combo_select(editor, idx);
                         }
                         None => {}
                     }
+                    // Selecting does not fill the edit field of an editable
+                    // drop-down, so the current value is written into it.
+                    set_text(editor, current);
                 }
                 ControlKind::Dynamic { source } => {
                     let choices = dynamic_choices(source, &self.cfg);
                     for choice in &choices {
-                        combo_add(self.editor, choice);
+                        combo_add(editor, choice);
                     }
                     if let Some(idx) = choices.iter().position(|c| *c == current) {
-                        combo_select(self.editor, idx as i32);
+                        combo_select(editor, idx as i32);
                     }
+                    set_text(editor, current);
                 }
                 ControlKind::Text | ControlKind::Number => {
-                    let text = wide(current);
-                    let _ = SetWindowTextW(self.editor, PCWSTR(text.as_ptr()));
+                    set_text(editor, current);
                 }
             }
-            let _ = SetFocus(self.editor);
+
+            SendMessageW(editor, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+
+            // Windows 11 24H2 and later theme the common controls from
+            // DWMWA_USE_IMMERSIVE_DARK_MODE alone. Naming a theme class here
+            // ("DarkMode_Explorer", "DarkMode_CFD") pins the control to the
+            // light variant of that class, because the process-wide
+            // SetPreferredAppMode switch no longer exists in uxtheme.
+            let _ = SetWindowTheme(editor, Wide::new("").pcwstr(), PCWSTR::null());
+
+            if id == ID_EDITOR {
+                self.editor = editor;
+            } else {
+                self.editor2 = editor;
+            }
+
+            // A drop-down is created after the overlay, so the overlay has
+            // to be raised again to stay on top of it. Raising a window does
+            // not repaint it, so the overlay is invalidated as well --
+            // otherwise the drop-down's own paint, which is newer, stays on
+            // top of the overlay's.
+            if !self.overlay.is_invalid() {
+                let _ = SetWindowPos(
+                    self.overlay,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                let _ = InvalidateRect(self.overlay, None, false);
+            }
+
+            let _ = spec;
         }
     }
 
-    /// Read the editor's current value.
-    fn read_editor(&self) -> Option<String> {
-        let spec = self.selected?;
+    /// What kind of control the primary editor is.
+    fn editor_kind(&self) -> ControlKind {
+        match self.ed_spec {
+            Some(spec) => control_kind(spec),
+            None => ControlKind::Text,
+        }
+    }
+
+    /// Read the value from an editor, given its spec.
+    fn read_editor(&self, editor: HWND, spec: &KeySpec) -> Option<String> {
         let kind = control_kind(spec);
         let raw = match kind {
             ControlKind::Checkbox => {
-                if checkbox_checked(self.editor) {
+                if checkbox_checked(editor) {
                     "true".to_string()
                 } else {
                     "false".to_string()
                 }
             }
-            ControlKind::Choice { .. } | ControlKind::Dynamic { .. } => combo_text(self.editor),
-            ControlKind::Text | ControlKind::Number => control_text(self.editor),
+            ControlKind::Choice { .. } | ControlKind::Dynamic { .. } => combo_text(editor),
+            ControlKind::Text | ControlKind::Number => control_text(editor),
         };
         Some(normalize_input(&kind, &raw))
     }
 
-    /// Write the staged change to the config file.
-    fn apply_pending(&mut self) {
-        let Some((key, raw)) = self.pending.clone() else {
-            self.set_status("Nothing to save.");
-            return;
-        };
-
-        match config_set::set_key(self.config_path.clone(), &key, &raw) {
-            Ok(outcome) => {
-                let mut msg = format!("Saved {key}.");
-                if outcome.restart_required {
-                    msg.push_str(" Restart it from the notification-area icon for it to take effect.");
-                }
-                if let Some(w) = &outcome.warning {
-                    msg.push(' ');
-                    msg.push_str(w);
-                }
-                self.pending = None;
-                self.reload();
-                self.set_status(&msg);
-            }
-            Err(e) => {
-                self.set_status(&format!("Could not save {key}: {e}"));
-            }
+    /// Stage an edit without writing it to disk.
+    fn stage(&mut self, spec: &KeySpec, raw: &str) {
+        let current = self.current_value(spec);
+        let was_empty = self.pending.is_empty();
+        if raw == current {
+            self.pending.remove(spec.key);
+        } else {
+            self.pending.insert(spec.key.to_string(), raw.to_string());
+        }
+        self.refresh_rows();
+        self.update_save_state();
+        // The bottom bar states the state of the edit, not every keystroke.
+        if self.pending.is_empty() {
+            self.set_message("No unsaved changes.");
+        } else if was_empty {
+            self.set_message("Unsaved changes. Press Save to write them.");
         }
     }
 
-    fn set_status(&self, text: &str) {
-        set_text!(self.status, text);
+    /// Rebuild the list so a staged value shows in its row.
+    fn refresh_rows(&mut self) {
+        let keep = self
+            .selected
+            .and_then(|s| self.visible.iter().position(|v| v.key == s.key));
+        unsafe {
+            SendMessageW(self.list, LB_RESETCONTENT, None, None);
+            for spec in &self.visible {
+                let text = wide(spec.label);
+                SendMessageW(
+                    self.list,
+                    LB_ADDSTRING,
+                    None,
+                    LPARAM(text.as_ptr() as isize),
+                );
+            }
+        }
+        if let Some(row) = keep {
+            unsafe {
+                SendMessageW(self.list, LB_SETCURSEL, WPARAM(row), None);
+            }
+        }
+        unsafe {
+            let _ = InvalidateRect(self.list, None, false);
+        }
+    }
+
+    /// The index of the selected row, or -1.
+    fn selected_row(&self) -> i32 {
+        unsafe { SendMessageW(self.list, LB_GETCURSEL, None, None).0 as i32 }
+    }
+
+    /// Select a row.
+    fn select_row(&self, idx: i32) {
+        unsafe {
+            SendMessageW(self.list, LB_SETCURSEL, WPARAM(idx as usize), None);
+        }
+    }
+
+    /// Enable Save only when there is something to save.
+    fn update_save_state(&self) {
+        let on = !self.pending.is_empty();
+        unsafe {
+            // EnableWindow, not SendMessage(WM_ENABLE): a WM_ENABLE sent to
+            // a child button does not toggle WS_DISABLED on this host, so
+            // the Save button stayed clickable with nothing to save.
+            let _ = EnableWindow(self.apply, on);
+        }
+    }
+
+    /// Write every staged edit to the config file.
+    fn apply_pending(&mut self) {
+        if self.pending.is_empty() {
+            self.set_message("Nothing to save.");
+            return;
+        }
+
+        let staged: Vec<(String, String)> = self
+            .pending
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+
+        let mut saved = 0usize;
+        let mut needs_restart = false;
+        let mut problems: Vec<String> = Vec::new();
+        for (key, raw) in staged {
+            match config_set::set_key(self.config_path.clone(), &key, &raw) {
+                Ok(outcome) => {
+                    saved += 1;
+                    needs_restart |= outcome.restart_required;
+                    if let Some(w) = &outcome.warning {
+                        problems.push(w.clone());
+                    }
+                }
+                Err(e) => problems.push(format!("{key}: {e}")),
+            }
+        }
+
+        if saved > 0 {
+            self.pending.clear();
+            self.reload();
+        }
+
+        let mut msg = if saved > 0 {
+            format!("Saved {saved} setting{}", if saved == 1 { "" } else { "s" })
+        } else {
+            "Nothing was saved".to_string()
+        };
+        if needs_restart {
+            msg.push_str(". Restart it from the notification-area icon for it to take effect");
+        }
+        msg.push('.');
+        if !problems.is_empty() {
+            msg.push(' ');
+            msg.push_str(&problems.join(" "));
+        }
+        self.set_message(&msg);
+    }
+
+    /// Put a transient message in the left half of the bottom bar.
+    fn set_message(&mut self, text: &str) {
+        self.message = text.to_string();
+        self.invalidate_bottom_bar();
+    }
+
+    /// Put the daemon's live state in the right half of the bottom bar.
+    fn set_daemon_state(&mut self, text: &str) {
+        self.daemon_text = text.to_string();
+        self.invalidate_bottom_bar();
+    }
+
+    /// The base URL of the remote service, with staged edits applied.
+    fn remote_base_url(&self) -> Option<String> {
+        let mut w = self.cfg.whisper.clone();
+        if let Some(v) = self.pending.get("whisper.remote_host") {
+            w.remote_host = Some(v.clone());
+        }
+        if let Some(v) = self.pending.get("whisper.remote_port") {
+            w.remote_port = v.trim().parse().ok();
+        }
+        if let Some(v) = self.pending.get("whisper.remote_endpoint") {
+            w.remote_endpoint = Some(v.clone());
+        }
+        w.remote_endpoint_url()
+    }
+
+    /// Probe the remote service and report what answered.
+    fn test_connection(&mut self) {
+        let Some(base) = self.remote_base_url() else {
+            self.set_message("Set a remote address and port first.");
+            return;
+        };
+        let url = format!("{}/v1/models", base.trim_end_matches('/'));
+        let key = self
+            .pending
+            .get("whisper.remote_api_key")
+            .cloned()
+            .or_else(|| self.cfg.whisper.remote_api_key.clone())
+            .unwrap_or_default();
+        let hwnd_raw = self.hwnd.0 as isize;
+        let slot = Arc::clone(&self.test_result);
+        *slot.lock().unwrap() = None;
+
+        self.set_message(&format!("Testing {url}..."));
+
+        std::thread::spawn(move || {
+            let outcome = probe(&url, &key);
+            *slot.lock().unwrap() = Some(outcome);
+            unsafe {
+                let _ = PostMessageW(
+                    HWND(hwnd_raw as *mut core::ffi::c_void),
+                    WM_TEST_DONE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        });
+    }
+
+    /// The file the Browse button starts from.
+    fn browse(&mut self, spec: &KeySpec) {
+        unsafe {
+            let current = self.shown_value(spec);
+            let mut buf = vec![0u16; 32768];
+            for (i, c) in current.encode_utf16().enumerate() {
+                if i + 1 >= buf.len() {
+                    break;
+                }
+                buf[i] = c;
+            }
+            let filter = Wide::new("All files\0*.*\0Model files\0*.bin;*.gguf;*.onnx\0");
+            let mut ofn = OPENFILENAMEW {
+                lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+                hwndOwner: self.hwnd,
+                lpstrFilter: filter.pcwstr(),
+                nFilterIndex: 1,
+                lpstrFile: PWSTR(buf.as_mut_ptr()),
+                nMaxFile: buf.len() as u32,
+                Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+                ..Default::default()
+            };
+            if !GetOpenFileNameW(&mut ofn).as_bool() {
+                return;
+            }
+            let end = buf.iter().position(|&c| c == 0).unwrap_or(0);
+            let path = String::from_utf16_lossy(&buf[..end]);
+            self.stage(spec, &path);
+            set_text(self.editor, &path);
+            let label = spec.label;
+            self.set_message(&format!("{label} staged. Press Save to write it."));
+        }
+    }
+
+    /// Scale a logical-pixel value to device pixels at the window's DPI.
+    fn px(&self, n: i32) -> i32 {
+        n * self.dpi as i32 / 96
+    }
+
+    /// Does the selected key offer any action buttons?
+    fn has_actions(&self) -> bool {
+        self.selected
+            .map(|s| wants_browse(s) || wants_connection_test(s))
+            .unwrap_or(false)
+    }
+
+    /// The detail-pane geometry for the current client size.
+    fn detail_geometry(&self, cw: i32, ch: i32) -> (i32, i32, i32, i32, i32, i32, i32) {
+        let pad = self.px(PAD);
+        let gap = self.px(GAP);
+        let rail_w = self.px(RAIL_W);
+        let list_w = self.px(LIST_W);
+        let top = self.px(TOP);
+        let bottom_h = self.px(BOTTOM_H);
+
+        let dx = rail_w + list_w;
+        let dw = cw - dx;
+
+        let two_field = self
+            .selected
+            .map(|s| self.remote_pair(s).is_some())
+            .unwrap_or(false);
+        let value_h = if two_field { self.px(164) } else { self.px(96) };
+
+        let cy = top + self.px(64);
+        let cy2 = cy + value_h + gap;
+        // The Actions card only exists when the key actually has actions.
+        let ch2 = if self.has_actions() { self.px(84) } else { 0 };
+        let cy3 = if ch2 > 0 { cy2 + ch2 + gap } else { cy2 };
+        let ch3 = ch - bottom_h - cy3 - pad;
+
+        (dx, dw, cy, value_h, cy2, cy3, ch3)
+    }
+
+    /// Position every control for the current client size.
+    fn layout(&mut self) {
+        unsafe {
+            let mut rc = RECT::default();
+            let _ = GetClientRect(self.hwnd, &mut rc);
+            let cw = rc.right - rc.left;
+            let ch = rc.bottom - rc.top;
+            if cw <= 0 || ch <= 0 {
+                return;
+            }
+
+            let pad = self.px(PAD);
+            let rail_w = self.px(RAIL_W);
+            let list_w = self.px(LIST_W);
+            let top = self.px(TOP);
+            let bottom_h = self.px(BOTTOM_H);
+            let field_h = self.px(FIELD_H);
+            let gap = self.px(GAP);
+
+            // The rail spans the full height to the bottom bar.
+            let _ = MoveWindow(self.rail, 0, 0, rail_w, ch - bottom_h, false);
+
+            // The search field sits in the middle column's header.
+            let _ = MoveWindow(
+                self.search,
+                rail_w + pad,
+                top + self.px(58),
+                list_w - 2 * pad,
+                field_h,
+                false,
+            );
+
+            // The key list.
+            let lx = rail_w;
+            let list_top = top + self.px(112);
+            let _ = MoveWindow(
+                self.list,
+                lx,
+                list_top,
+                list_w,
+                ch - bottom_h - list_top,
+                false,
+            );
+
+            let (dx, dw, cy, value_h, cy2, cy3, ch3) = self.detail_geometry(cw, ch);
+
+            // Primary editor, inside the Value card.
+            let editor_x = dx + pad + self.px(16);
+            let editor_w = (dw - 2 * pad - self.px(32)).max(120);
+            let primary_is_combo = self
+                .ed_spec
+                .map(|s| {
+                    matches!(
+                        control_kind(s),
+                        ControlKind::Choice { .. } | ControlKind::Dynamic { .. }
+                    )
+                })
+                .unwrap_or(false);
+
+            let two_field = self.ed_spec2.is_some();
+            let (editor1_y, editor2_y) = if two_field {
+                // Address label + field, then Port label + field.
+                (cy + self.px(58), cy + self.px(116))
+            } else {
+                (cy + self.px(40), 0)
+            };
+
+            let _ = MoveWindow(
+                self.editor,
+                editor_x,
+                editor1_y,
+                editor_w,
+                if primary_is_combo { self.px(220) } else { field_h },
+                false,
+            );
+            if two_field {
+                let _ = MoveWindow(self.editor2, editor_x, editor2_y, editor_w, field_h, false);
+            }
+
+            // The painted field covers a drop-down's own light chrome and
+            // a check box's own light box. It is shown only for those.
+            let primary_is_checkbox = self
+                .ed_spec
+                .map(|s| control_kind(s) == ControlKind::Checkbox)
+                .unwrap_or(false);
+            if !self.overlay.is_invalid() {
+                if primary_is_combo || primary_is_checkbox {
+                    let _ = MoveWindow(
+                        self.overlay,
+                        editor_x - 1,
+                        editor1_y - 1,
+                        editor_w + 2,
+                        field_h + 2,
+                        false,
+                    );
+                    let _ = SetWindowPos(
+                        self.overlay,
+                        HWND_TOP,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                    let _ = ShowWindow(self.overlay, SW_SHOW);
+                    // The drop-down painted after the overlay did, so the
+                    // overlay has to paint again to cover it.
+                    let _ = InvalidateRect(self.overlay, None, false);
+                } else {
+                    let _ = ShowWindow(self.overlay, SW_HIDE);
+                }
+            }
+
+            // Browse / Test connection, inside the Actions card.
+            let mut bx = dx + pad + self.px(16);
+            let by = cy2 + self.px(40);
+            let show_browse = self.ed_spec.map(wants_browse).unwrap_or(false);
+            let show_test = self
+                .selected
+                .map(wants_connection_test)
+                .unwrap_or(false);
+            if show_browse {
+                let _ = MoveWindow(self.browse, bx, by, self.px(96), field_h, false);
+                bx += self.px(96) + gap;
+            }
+            if show_test {
+                let _ = MoveWindow(self.test, bx, by, self.px(140), field_h, false);
+            }
+
+            // Bottom bar buttons, right-aligned.
+            let btn_w = self.px(88);
+            let btn_h = self.px(28);
+            let by_btn = ch - bottom_h + (bottom_h - btn_h) / 2;
+            let _ = MoveWindow(self.apply, cw - pad - btn_w, by_btn, btn_w, btn_h, false);
+            let _ = MoveWindow(
+                self.revert,
+                cw - pad - btn_w * 2 - gap,
+                by_btn,
+                btn_w,
+                btn_h,
+                false,
+            );
+
+            let _ = value_h;
+            let _ = cy3;
+            let _ = ch3;
+
+            // One repaint after all moves, so nothing paints re-entrantly
+            // while the `&mut App` borrow is held.
+            let _ = InvalidateRect(self.hwnd, None, true);
+        }
+    }
+
+    /// Repaint just the bottom bar (message / daemon state changed).
+    fn invalidate_bottom_bar(&self) {
+        unsafe {
+            let mut rc = RECT::default();
+            let _ = GetClientRect(self.hwnd, &mut rc);
+            let ch = rc.bottom - rc.top;
+            let bottom_h = self.px(BOTTOM_H);
+            let bar = RECT {
+                left: 0,
+                top: ch - bottom_h,
+                right: rc.right,
+                bottom: ch,
+            };
+            let _ = InvalidateRect(self.hwnd, Some(&bar), false);
+        }
+    }
+
+    /// Rebuild the fonts at the current DPI.
+    fn rebuild_fonts(&mut self, dpi: u32) {
+        self.dpi = dpi.max(96);
+        unsafe {
+            for font in [
+                self.fonts.body,
+                self.fonts.strong,
+                self.fonts.cap,
+                self.fonts.title,
+            ] {
+                if !font.0.is_null() {
+                    let _ = DeleteObject(HGDIOBJ(font.0));
+                }
+            }
+            self.fonts.body = make_font(self.dpi, 14, FW_NORMAL.0 as i32);
+            self.fonts.strong = make_font(self.dpi, 14, FW_SEMIBOLD.0 as i32);
+            self.fonts.cap = make_font(self.dpi, 12, FW_NORMAL.0 as i32);
+            self.fonts.title = make_font(self.dpi, 20, FW_SEMIBOLD.0 as i32);
+
+            for hwnd in [
+                self.rail,
+                self.list,
+                self.search,
+                self.editor,
+                self.editor2,
+                self.browse,
+                self.test,
+                self.apply,
+                self.revert,
+            ] {
+                if !hwnd.is_invalid() {
+                    SendMessageW(hwnd, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+                }
+            }
+            // Owner-drawn listboxes re-measure rows when the font changes.
+            SendMessageW(self.rail, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+            SendMessageW(self.list, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+        }
     }
 }
+
+/// Paint the whole window: the columns, the cards, and the bottom bar.
+unsafe fn paint_app(app: &mut App, hdc: HDC) {
+    let mut rc = RECT::default();
+    let _ = GetClientRect(app.hwnd, &mut rc);
+    let cw = rc.right - rc.left;
+    let ch = rc.bottom - rc.top;
+
+    let pad = app.px(PAD);
+    let rail_w = app.px(RAIL_W);
+    let list_w = app.px(LIST_W);
+    let top = app.px(TOP);
+    let bottom_h = app.px(BOTTOM_H);
+
+    // Whole client background.
+    fill_rect(hdc, 0, 0, cw, ch, C_BG);
+
+    // Rail column (behind the rail listbox).
+    fill_rect(hdc, 0, 0, rail_w, ch - bottom_h, C_RAIL);
+
+    // List column.
+    let lx = rail_w;
+    fill_rect(hdc, lx, 0, list_w, ch - bottom_h, C_BG);
+
+    // Middle header: section title, count, search field ring.
+    let section = app.current_section().unwrap_or("Settings");
+    draw_text(
+        hdc,
+        lx + pad,
+        top,
+        list_w - 2 * pad,
+        app.px(28),
+        section,
+        app.fonts.title,
+        C_TEXT,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+    let count = format!("{} setting{}", app.visible.len(), if app.visible.len() == 1 { "" } else { "s" });
+    draw_text(
+        hdc,
+        lx + pad,
+        top + app.px(30),
+        list_w - 2 * pad,
+        app.px(20),
+        &count,
+        app.fonts.cap,
+        C_TEXT_3,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    // Search field ring around the search edit.
+    let sy = top + app.px(58);
+    round_rect(
+        hdc,
+        lx + pad - 1,
+        sy - 1,
+        list_w - 2 * pad + 2,
+        app.px(FIELD_H) + 2,
+        app.px(4),
+        Some(C_FIELD),
+        Some(C_FIELD_BORDER),
+    );
+
+    let (dx, dw, cy, value_h, cy2, cy3, ch3) = app.detail_geometry(cw, ch);
+
+    // Detail column background.
+    fill_rect(hdc, dx, 0, dw, ch - bottom_h, C_BG);
+
+    let (title, keyline) = match app.selected {
+        Some(spec) => {
+            if app.remote_pair(spec).is_some() {
+                ("Remote engine".to_string(), "whisper.remote_host + whisper.remote_port".to_string())
+            } else {
+                (spec.label.to_string(), spec.key.to_string())
+            }
+        }
+        None => ("No setting selected".to_string(), String::new()),
+    };
+    draw_text(
+        hdc,
+        dx + pad,
+        top,
+        dw - 2 * pad,
+        app.px(30),
+        &title,
+        app.fonts.title,
+        C_TEXT,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+    draw_text(
+        hdc,
+        dx + pad,
+        top + app.px(32),
+        dw - 2 * pad,
+        app.px(20),
+        &keyline,
+        app.fonts.cap,
+        C_TEXT_3,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+
+    // Value card.
+    round_rect(
+        hdc,
+        dx + pad,
+        cy,
+        dw - 2 * pad,
+        value_h,
+        app.px(CARD_RADIUS),
+        Some(C_CARD),
+        Some(C_CARD_BORDER),
+    );
+    draw_text(
+        hdc,
+        dx + pad + app.px(16),
+        cy + app.px(12),
+        dw - 2 * pad - app.px(32),
+        app.px(20),
+        "Value",
+        app.fonts.strong,
+        C_TEXT,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    );
+
+    // Field labels + borders for the remote pair.
+    let two_field = app.ed_spec2.is_some();
+    if two_field {
+        let editor_x = dx + pad + app.px(16);
+        let editor_w = dw - 2 * pad - app.px(32);
+        // Address
+        draw_text(
+            hdc,
+            editor_x,
+            cy + app.px(38),
+            editor_w,
+            app.px(18),
+            "Address",
+            app.fonts.cap,
+            C_TEXT_3,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        let ey = cy + app.px(58);
+        round_rect(hdc, editor_x - 1, ey - 1, editor_w + 2, app.px(FIELD_H) + 2, app.px(4), Some(C_FIELD), Some(C_FIELD_BORDER));
+        // Port
+        draw_text(
+            hdc,
+            editor_x,
+            cy + app.px(96),
+            editor_w,
+            app.px(18),
+            "Port",
+            app.fonts.cap,
+            C_TEXT_3,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        let ey2 = cy + app.px(116);
+        round_rect(hdc, editor_x - 1, ey2 - 1, editor_w + 2, app.px(FIELD_H) + 2, app.px(4), Some(C_FIELD), Some(C_FIELD_BORDER));
+    } else if app.selected.is_some() {
+        let editor_x = dx + pad + app.px(16);
+        let editor_w = dw - 2 * pad - app.px(32);
+        let ey = cy + app.px(40);
+        round_rect(hdc, editor_x - 1, ey - 1, editor_w + 2, app.px(FIELD_H) + 2, app.px(4), Some(C_FIELD), Some(C_FIELD_BORDER));
+    }
+
+    // Actions card. It only exists when the key has actions to offer;
+    // an empty card reads as a rendering fault.
+    if app.has_actions() {
+        let ch2 = app.px(84);
+        round_rect(
+            hdc,
+            dx + pad,
+            cy2,
+            dw - 2 * pad,
+            ch2,
+            app.px(CARD_RADIUS),
+            Some(C_CARD),
+            Some(C_CARD_BORDER),
+        );
+        draw_text(
+            hdc,
+            dx + pad + app.px(16),
+            cy2 + app.px(12),
+            dw - 2 * pad - app.px(32),
+            app.px(20),
+            "Actions",
+            app.fonts.strong,
+            C_TEXT,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+    }
+
+    // Description card (fills the rest).
+    if ch3 > app.px(40) {
+        round_rect(
+            hdc,
+            dx + pad,
+            cy3,
+            dw - 2 * pad,
+            ch3,
+            app.px(CARD_RADIUS),
+            Some(C_CARD),
+            Some(C_CARD_BORDER),
+        );
+        draw_text(
+            hdc,
+            dx + pad + app.px(16),
+            cy3 + app.px(12),
+            dw - 2 * pad - app.px(32),
+            app.px(20),
+            "Description",
+            app.fonts.strong,
+            C_TEXT,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        let desc_h = ch3 - app.px(38) - app.px(16);
+        draw_text(
+            hdc,
+            dx + pad + app.px(16),
+            cy3 + app.px(38),
+            dw - 2 * pad - app.px(32),
+            desc_h,
+            &app.desc_text,
+            app.fonts.body,
+            C_TEXT_2,
+            DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX,
+        );
+    }
+
+    // Bottom bar.
+    let by = ch - bottom_h;
+    fill_rect(hdc, 0, by, cw, bottom_h, C_RAIL);
+    fill_rect(hdc, 0, by, cw, 1, C_CARD_BORDER);
+    // Message (left), daemon state (right). The daemon text stops short of
+    // the two buttons at the far right instead of running underneath them.
+    let btn_w = app.px(88);
+    let btn_gap = app.px(GAP);
+    let buttons_left = cw - pad - btn_w * 2 - btn_gap;
+    let right_edge = (buttons_left - app.px(12)).max(pad);
+    let right_w = app.px(240).min(right_edge - pad);
+    let right_x = right_edge - right_w;
+    draw_text(
+        hdc,
+        pad,
+        by,
+        (right_x - pad).max(0),
+        bottom_h,
+        &app.message,
+        app.fonts.body,
+        C_TEXT_2,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+    draw_text(
+        hdc,
+        right_x,
+        by,
+        right_w,
+        bottom_h,
+        &app.daemon_text,
+        app.fonts.cap,
+        C_TEXT_3,
+        DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+}
+
+/// Draw one owner-drawn listbox row (rail or key list).
+unsafe fn draw_list_item(app: &App, dis: &DRAWITEMSTRUCT) {
+    let hdc = dis.hDC;
+    let sel = dis.itemState.0 & ODS_SELECTED.0 != 0;
+
+    if dis.CtlID as usize == ID_RAIL {
+        let idx = dis.itemID as usize;
+        let Some(section) = schema::SECTIONS.get(idx) else {
+            return;
+        };
+        let row_h = dis.rcItem.bottom - dis.rcItem.top;
+        let pad = app.px(8);
+        if sel {
+            round_rect(
+                hdc,
+                dis.rcItem.left + pad,
+                dis.rcItem.top,
+                dis.rcItem.right - dis.rcItem.left - pad * 2,
+                row_h - app.px(4),
+                app.px(4),
+                Some(C_LIST_SEL),
+                None,
+            );
+            fill_rect(
+                hdc,
+                dis.rcItem.left + pad,
+                dis.rcItem.top + app.px(6),
+                app.px(3),
+                row_h - app.px(16),
+                C_ACCENT,
+            );
+        }
+        draw_text(
+            hdc,
+            dis.rcItem.left + app.px(20),
+            dis.rcItem.top,
+            dis.rcItem.right - dis.rcItem.left - app.px(28),
+            row_h,
+            section,
+            app.fonts.body,
+            if sel { C_TEXT } else { C_TEXT_2 },
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+        );
+        return;
+    }
+
+    // Key/value list.
+    let idx = dis.itemID as usize;
+    let Some(spec) = app.visible.get(idx) else {
+        return;
+    };
+    let row_h = dis.rcItem.bottom - dis.rcItem.top;
+    if sel {
+        round_rect(
+            hdc,
+            dis.rcItem.left + app.px(4),
+            dis.rcItem.top + app.px(2),
+            dis.rcItem.right - dis.rcItem.left - app.px(8),
+            row_h - app.px(4),
+            app.px(4),
+            Some(C_LIST_SEL),
+            None,
+        );
+        fill_rect(
+            hdc,
+            dis.rcItem.left + app.px(4),
+            dis.rcItem.top + app.px(8),
+            app.px(3),
+            row_h - app.px(16),
+            C_ACCENT,
+        );
+    }
+    let value = display_or_unset(&app.shown_value(spec));
+    let vw = text_width(hdc, &value, app.fonts.body) + app.px(16);
+    draw_text(
+        hdc,
+        dis.rcItem.left + app.px(16),
+        dis.rcItem.top,
+        dis.rcItem.right - dis.rcItem.left - app.px(32) - vw,
+        row_h,
+        spec.label,
+        app.fonts.body,
+        if sel { C_TEXT } else { C_TEXT_2 },
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+    draw_text(
+        hdc,
+        dis.rcItem.right - app.px(16) - vw,
+        dis.rcItem.top,
+        vw,
+        row_h,
+        &value,
+        app.fonts.body,
+        C_TEXT_3,
+        DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+}
+
+// --- GDI helpers --------------------------------------------------------------
+
+/// Fill a rectangle with a solid color.
+unsafe fn fill_rect(hdc: HDC, x: i32, y: i32, w: i32, h: i32, color: u32) {
+    let brush = CreateSolidBrush(COLORREF(color));
+    let rc = RECT {
+        left: x,
+        top: y,
+        right: x + w,
+        bottom: y + h,
+    };
+    FillRect(hdc, &rc, brush);
+    let _ = DeleteObject(HGDIOBJ(brush.0));
+}
+
+/// Draw a rounded rectangle with an optional fill and border.
+unsafe fn round_rect(
+    hdc: HDC,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    radius: i32,
+    fill: Option<u32>,
+    border: Option<u32>,
+) {
+    let rgn = CreateRoundRectRgn(x, y, x + w, y + h, radius, radius);
+    if let Some(c) = fill {
+        let brush = CreateSolidBrush(COLORREF(c));
+        let _ = FillRgn(hdc, rgn, brush);
+        let _ = DeleteObject(HGDIOBJ(brush.0));
+    }
+    if let Some(c) = border {
+        let brush = CreateSolidBrush(COLORREF(c));
+        let _ = FrameRgn(hdc, rgn, brush, 1, 1);
+        let _ = DeleteObject(HGDIOBJ(brush.0));
+    }
+    let _ = DeleteObject(HGDIOBJ(rgn.0));
+}
+
+/// Draw text with a font and color.
+unsafe fn draw_text(
+    hdc: HDC,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    s: &str,
+    font: HFONT,
+    color: u32,
+    format: DRAW_TEXT_FORMAT,
+) {
+    if s.is_empty() {
+        return;
+    }
+    let mut buf: Vec<u16> = s.encode_utf16().collect();
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, COLORREF(color));
+    let old = SelectObject(hdc, HGDIOBJ(font.0));
+    let mut rc = RECT {
+        left: x,
+        top: y,
+        right: x + w,
+        bottom: y + h,
+    };
+    DrawTextW(hdc, &mut buf, &mut rc, format);
+    SelectObject(hdc, old);
+}
+
+/// The width of a string in a given font.
+unsafe fn text_width(hdc: HDC, s: &str, font: HFONT) -> i32 {
+    let buf: Vec<u16> = s.encode_utf16().collect();
+    let old = SelectObject(hdc, HGDIOBJ(font.0));
+    let mut sz = SIZE::default();
+    let _ = GetTextExtentPoint32W(hdc, &buf, &mut sz);
+    SelectObject(hdc, old);
+    sz.cx
+}
+
+// --- Control helpers -----------------------------------------------------------
 
 /// Win32 wide-string helper.
 fn wide(s: &str) -> Vec<u16> {
@@ -543,16 +1648,6 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// A null-terminated wide string that owns its buffer.
-///
-/// The Win32 API takes a `PCWSTR`, which borrows the buffer it points at.
-/// Building the pointer inline -- `PCWSTR(wide(s).as_ptr())` -- drops the
-/// `Vec` at the end of that statement, leaving a dangling pointer that the
-/// API then reads as garbage. That is how the first run of this window
-/// failed with "Cannot find window class": the class name was freed before
-/// `CreateWindowExW` ever looked at it.
-///
-/// Owning the buffer in a binding that outlives the call removes the whole
-/// class of bug.
 struct Wide(Vec<u16>);
 
 impl Wide {
@@ -560,9 +1655,31 @@ impl Wide {
         Wide(s.encode_utf16().chain(std::iter::once(0)).collect())
     }
 
-    /// The pointer to hand to the Win32 API.
     fn pcwstr(&self) -> PCWSTR {
         PCWSTR(self.0.as_ptr())
+    }
+}
+
+/// Create a font at a given DPI, size (logical px), and weight.
+fn make_font(dpi: u32, size: i32, weight: i32) -> HFONT {
+    let height = -(size * dpi as i32 / 96);
+    unsafe {
+        CreateFontW(
+            height,
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET.0 as u32,
+            0,
+            0,
+            CLEARTYPE_QUALITY.0 as u32,
+            DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
+            Wide::new("Segoe UI Variable Text").pcwstr(),
+        )
     }
 }
 
@@ -585,9 +1702,13 @@ fn control_text(hwnd: HWND) -> String {
     }
 }
 
-/// Read the check state of a checkbox.
+/// The check state of a checkbox is 1 for checked and 0 for unchecked.
+const BST_CHECKED: i32 = 1;
+const BST_UNCHECKED: i32 = 0;
+
+/// The check state of a checkbox.
 fn checkbox_checked(hwnd: HWND) -> bool {
-    unsafe { SendMessageW(hwnd, BM_GETCHECK, None, None).0 == BST_CHECKED.0 as isize }
+    unsafe { SendMessageW(hwnd, BM_GETCHECK, None, None).0 == BST_CHECKED as isize }
 }
 
 /// Set the check state of a checkbox.
@@ -597,9 +1718,9 @@ fn set_checkbox(hwnd: HWND, checked: bool) {
             hwnd,
             BM_SETCHECK,
             WPARAM(if checked {
-                BST_CHECKED.0 as usize
+                BST_CHECKED as usize
             } else {
-                BST_UNCHECKED.0 as usize
+                BST_UNCHECKED as usize
             }),
             None,
         );
@@ -632,14 +1753,20 @@ fn combo_add(hwnd: HWND, text: &str) -> i32 {
     }
 }
 
-/// The text of the selected (or typed) combo box entry.
+/// The text of the selected (or typed) combo box entry. An editable
+/// drop-down holds the value in its edit field, so that text wins over the
+/// list selection; a plain list falls back to the selected item.
 fn combo_text(hwnd: HWND) -> String {
+    let typed = control_text(hwnd);
+    if !typed.trim().is_empty() {
+        return typed;
+    }
     let idx = combo_selected(hwnd);
     if idx >= 0 {
         unsafe {
             let len = SendMessageW(hwnd, CB_GETLBTEXTLEN, WPARAM(idx as usize), None).0 as usize;
             if len == 0 {
-                return String::new();
+                return typed;
             }
             let mut buf = vec![0u16; len + 1];
             SendMessageW(
@@ -652,7 +1779,7 @@ fn combo_text(hwnd: HWND) -> String {
             return String::from_utf16_lossy(&buf[..end]);
         }
     }
-    control_text(hwnd)
+    typed
 }
 
 /// The choices for a runtime-discovered enum.
@@ -664,8 +1791,6 @@ fn dynamic_choices(source: &str, cfg: &Config) -> Vec<String> {
                 .into_iter()
                 .map(|s| s.to_string())
                 .collect();
-            // The installed models are what the daemon can actually use, so
-            // offer those too even if they are not in the catalog.
             for m in voxtype::model_catalog::installed_models_for(engine) {
                 if !out.contains(&m) {
                     out.push(m);
@@ -677,25 +1802,219 @@ fn dynamic_choices(source: &str, cfg: &Config) -> Vec<String> {
     }
 }
 
+/// Probe a remote transcription service and describe what answered.
+fn probe(url: &str, api_key: &str) -> String {
+    let mut request = ureq::get(url).timeout(Duration::from_secs(6));
+    if !api_key.trim().is_empty() {
+        request = request.set("Authorization", &format!("Bearer {}", api_key.trim()));
+    }
+    match request.call() {
+        Ok(response) => {
+            let status = response.status();
+            if (200..300).contains(&status) {
+                format!("{url} answered (HTTP {status}). The service is reachable.")
+            } else {
+                format!("{url} answered (HTTP {status}). The server is up but refused the request.")
+            }
+        }
+        Err(ureq::Error::Status(status, _)) => {
+            format!("{url} answered (HTTP {status}). The server is up but refused the request.")
+        }
+        Err(ureq::Error::Transport(t)) => {
+            let detail = t.to_string();
+            let hint = if detail.contains("timed out") || detail.contains("timeout") {
+                "nothing answered in time - check the address and the port"
+            } else if detail.contains("refused") {
+                "the connection was refused - check that the server is running on that port"
+            } else {
+                "the address could not be reached"
+            };
+            format!("Could not reach {url}: {hint} ({detail}).")
+        }
+    }
+}
+
+/// Paint the field that covers a drop-down control.
+///
+/// Windows 11 26H1 no longer exports `SetPreferredAppMode`, so a themed
+/// combo box keeps its light frame and light drop-down button no matter
+/// what theme class it is given. The overlay covers that chrome with a
+/// field in the app's own colours. Every click passes through to the combo
+/// underneath, so the drop-down still opens and a value can still be typed.
+unsafe fn paint_overlay(app: &mut App, hwnd: HWND, hdc: HDC) {
+    let mut rc = RECT::default();
+    let _ = GetClientRect(hwnd, &mut rc);
+    let w = rc.right - rc.left;
+    let h = rc.bottom - rc.top;
+    if w <= 0 || h <= 0 {
+        return;
+    }
+
+    if app.editor_kind() == ControlKind::Checkbox {
+        paint_check_box(app, hdc, w, h);
+        return;
+    }
+
+    // The overlay is opaque. A rounded field leaves its corners uncovered,
+    // and the light frame of the control underneath shows through them.
+    let card = CreateSolidBrush(COLORREF(C_CARD));
+    let _ = FillRect(hdc, &rc, card);
+    let _ = DeleteObject(HGDIOBJ(card.0));
+
+    round_rect(
+        hdc,
+        0,
+        0,
+        w,
+        h,
+        app.px(4),
+        Some(C_FIELD),
+        Some(C_FIELD_BORDER),
+    );
+
+    let pad = app.px(10);
+    let chevron_w = app.px(22);
+    let text = if app.editor.is_invalid() {
+        String::new()
+    } else {
+        combo_text(app.editor)
+    };
+    draw_text(
+        hdc,
+        pad,
+        0,
+        (w - pad - chevron_w).max(0),
+        h,
+        &text,
+        app.fonts.body,
+        C_TEXT,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+    );
+    draw_text(
+        hdc,
+        w - chevron_w,
+        0,
+        chevron_w,
+        h,
+        "\u{25be}",
+        app.fonts.body,
+        C_TEXT_3,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    );
+}
+
+/// Draw a check box in the app's own colours over the native one.
+unsafe fn paint_check_box(app: &App, hdc: HDC, w: i32, h: i32) {
+    // The window paints the same field behind the control.
+    round_rect(
+        hdc,
+        0,
+        0,
+        w,
+        h,
+        app.px(4),
+        Some(C_FIELD),
+        Some(C_FIELD_BORDER),
+    );
+
+    let size = app.px(18);
+    let top = (h - size) / 2;
+    let box_x = app.px(6);
+    let checked = !app.editor.is_invalid() && checkbox_checked(app.editor);
+    round_rect(
+        hdc,
+        box_x,
+        top,
+        size,
+        size,
+        app.px(3),
+        Some(if checked { C_ACCENT } else { C_FIELD }),
+        Some(C_FIELD_BORDER),
+    );
+
+    if checked {
+        let pen = CreatePen(PS_SOLID, app.px(2), COLORREF(C_TEXT));
+        let old = SelectObject(hdc, pen);
+        let _ = MoveToEx(hdc, box_x + app.px(4), top + size / 2, None);
+        let _ = LineTo(hdc, box_x + size / 2, top + size - app.px(5));
+        let _ = LineTo(hdc, box_x + size - app.px(3), top + app.px(4));
+        let _ = SelectObject(hdc, old);
+        let _ = DeleteObject(HGDIOBJ(pen.0));
+    }
+
+    let label = if app.editor.is_invalid() {
+        String::new()
+    } else {
+        control_text(app.editor)
+    };
+    let text_x = box_x + size + app.px(10);
+    draw_text(
+        hdc,
+        text_x,
+        0,
+        (w - text_x).max(0),
+        h,
+        &label,
+        app.fonts.body,
+        C_TEXT,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    );
+}
+
+/// The window procedure of the painted field.
+unsafe extern "system" fn overlay_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        // Let every click through to the control underneath.
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        WM_ERASEBKGND => LRESULT(1),
+        WM_CREATE => {
+            let cs = &*(lparam.0 as *const CREATESTRUCTW);
+            let app_ptr = cs.lpCreateParams as *mut App;
+            if !app_ptr.is_null() {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, app_ptr as isize);
+            }
+            LRESULT(0)
+        }
+        WM_PRINT | WM_PRINTCLIENT => {
+            // Printing is how a capture of an occluded window is taken.
+            let hdc = HDC(wparam.0 as _);
+            if let Some(app) = app_from(hwnd) {
+                paint_overlay(app, hwnd, hdc);
+            }
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            if let Some(app) = app_from(hwnd) {
+                paint_overlay(app, hwnd, hdc);
+            }
+            let _ = EndPaint(hwnd, &ps);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
 fn main() {
     install_panic_dialog();
 
     unsafe {
-        // The tab and list controls live in comctl32. Load it explicitly
-        // so the classes are registered before the window asks for them:
-        // a class that is missing surfaces as "Cannot find window class"
-        // when the control is created.
+        // Per-monitor DPI awareness has to be set before the first window
+        // exists.
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+        // Load comctl32 and register the standard classes.
         let _ = LoadLibraryW(Wide::new("comctl32.dll").pcwstr());
         let ice = INITCOMMONCONTROLSEX {
             dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-            dwICC: ICC_STANDARD_CLASSES | ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES,
+            dwICC: ICC_STANDARD_CLASSES,
         };
-        // Registering is best-effort. A FALSE return does not mean the
-        // classes are missing -- it reports that the registration did
-        // not happen, which is not the same thing, and the classes this
-        // window needs are demonstrably present: the tab control and the
-        // list are created a moment later without trouble. Treating it
-        // as fatal kills a window that would have worked.
         let _ = InitCommonControlsEx(&ice);
     }
 
@@ -706,43 +2025,82 @@ fn main() {
     });
     let cfg = voxtype::config::load_config(Some(&config_path)).unwrap_or_default();
 
+    let dpi = unsafe { GetDpiForSystem().max(96) };
+    let null = HFONT(std::ptr::null_mut());
     let mut app = App {
         config_path,
         cfg,
         specs: schema::scalar_keys().collect(),
         visible: Vec::new(),
         selected: None,
-        pending: None,
-        tab: HWND::default(),
+        pending: BTreeMap::new(),
+        rail: HWND::default(),
         list: HWND::default(),
-        shown_tab: -1,
-        status: HWND::default(),
+        shown_section: -1,
+        search: HWND::default(),
+        search_placeholder: true,
+        query: String::new(),
         editor: HWND::default(),
-        label: HWND::default(),
-        hint: HWND::default(),
+        overlay: HWND::default(),
+        editor2: HWND::default(),
+        ed_spec: None,
+        ed_spec2: None,
+        browse: HWND::default(),
+        test: HWND::default(),
+        apply: HWND::default(),
+        revert: HWND::default(),
+        fonts: Fonts {
+            body: null,
+            strong: null,
+            cap: null,
+            title: null,
+        },
+        brushes: Brushes {
+            field: HBRUSH(std::ptr::null_mut()),
+            rail: HBRUSH(std::ptr::null_mut()),
+            list: HBRUSH(std::ptr::null_mut()),
+            card: HBRUSH(std::ptr::null_mut()),
+        },
+        dpi,
         hwnd: HWND::default(),
+        message: String::new(),
+        daemon_text: String::new(),
+        desc_text: String::new(),
         busy: false,
+        test_result: Arc::new(Mutex::new(None)),
     };
 
-    // `GetModuleHandleW` hands back an HMODULE; the window APIs want an
-    // HINSTANCE, which is the same handle re-typed.
     let instance = unsafe { HINSTANCE(GetModuleHandleW(None).unwrap().0) };
     let class = Wide::new(CLASS_NAME);
 
     unsafe {
-        let wc = windows::Win32::UI::WindowsAndMessaging::WNDCLASSW {
+        let wc = WNDCLASSW {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
             lpszClassName: class.pcwstr(),
-            hCursor: windows::Win32::UI::WindowsAndMessaging::LoadCursorW(None, IDC_ARROW)
-                .unwrap_or_default(),
-            hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as *mut core::ffi::c_void),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hbrBackground: HBRUSH(std::ptr::null_mut()),
             ..Default::default()
         };
         RegisterClassW(&wc);
 
+        // The painted field that covers a drop-down.
+        let overlay_class = Wide::new(OVERLAY_CLASS);
+        let overlay_wc = WNDCLASSW {
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(overlay_proc),
+            hInstance: instance,
+            lpszClassName: overlay_class.pcwstr(),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hbrBackground: HBRUSH(std::ptr::null_mut()),
+            ..Default::default()
+        };
+        RegisterClassW(&overlay_wc);
+
         let title = wide("Voxtype Settings");
+        let width = 1180 * dpi as i32 / 96;
+        let height = 760 * dpi as i32 / 96;
         let hwnd = match CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class.pcwstr(),
@@ -750,8 +2108,8 @@ fn main() {
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             100,
             100,
-            1000,
-            660,
+            width,
+            height,
             HWND::default(),
             HMENU::default(),
             instance,
@@ -766,6 +2124,36 @@ fn main() {
     app.build_ui();
 
     unsafe {
+        // Dark title bar, caption and border.
+        let enable: i32 = 1;
+        let _ = DwmSetWindowAttribute(
+            app.hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &enable as *const i32 as *const core::ffi::c_void,
+            4,
+        );
+        let color = COLORREF(C_RAIL);
+        let _ = DwmSetWindowAttribute(
+            app.hwnd,
+            DWMWA_CAPTION_COLOR,
+            &color as *const COLORREF as *const core::ffi::c_void,
+            4,
+        );
+        let _ = DwmSetWindowAttribute(
+            app.hwnd,
+            DWMWA_BORDER_COLOR,
+            &color as *const COLORREF as *const core::ffi::c_void,
+            4,
+        );
+
+        let icon = voxtype::tray_windows::app_icon();
+        let _ = SendMessageW(
+            app.hwnd,
+            WM_SETICON,
+            WPARAM(1),
+            LPARAM(icon.0 as isize),
+        );
+
         let _ = ShowWindow(app.hwnd, SW_SHOW);
         let _ = SetForegroundWindow(app.hwnd);
         SetTimer(app.hwnd, TIMER_STATUS, 1000, None);
@@ -778,164 +2166,298 @@ fn main() {
 }
 
 impl App {
-    /// Create the child controls: the section tabs, the settings list, the
-    /// detail pane, and the buttons.
+    /// Create the child controls.
     fn build_ui(&mut self) {
         unsafe {
-            let tab_class = Wide::new("SysTabControl32");
-            self.tab = CreateWindowExW(
+            self.rebuild_fonts(self.dpi);
+            self.brushes.field = CreateSolidBrush(COLORREF(C_FIELD));
+            self.brushes.rail = CreateSolidBrush(COLORREF(C_RAIL));
+            self.brushes.list = CreateSolidBrush(COLORREF(C_BG));
+            self.brushes.card = CreateSolidBrush(COLORREF(C_CARD));
+
+            // Navigation rail: an owner-drawn listbox of the sections.
+            let list_class = Wide::new("LISTBOX");
+            let rail_style = WS_CHILD.0
+                | WS_VISIBLE.0
+                | WS_CLIPSIBLINGS.0
+                | WS_VSCROLL.0
+                | LBS_OWNERDRAWFIXED
+                | LBS_HASSTRINGS
+                | LBS_NOTIFY;
+            self.rail = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                tab_class.pcwstr(),
+                list_class.pcwstr(),
                 PCWSTR::from_raw(std::ptr::null()),
-                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
-                10,
-                10,
-                970,
-                26,
+                WINDOW_STYLE(rail_style),
+                0,
+                0,
+                self.px(RAIL_W),
+                self.px(760),
                 self.hwnd,
-                HMENU(ID_TAB as *mut _),
+                HMENU(ID_RAIL as *mut _),
                 None,
                 None,
             )
-            .expect("failed to create the tab control");
-
-            for (i, section) in schema::SECTIONS.iter().enumerate() {
-                // `TCM_INSERTITEMW` takes a pointer to a `TCITEMW` struct,
-                // not a bare string. Handing it a string pointer makes the
-                // control read the string bytes as the struct and then
-                // dereference whatever it finds in `pszText`.
-                let mut text = wide(section);
-                let mut item = TCITEMW {
-                    mask: TCIF_TEXT,
-                    pszText: PWSTR(text.as_mut_ptr()),
-                    ..Default::default()
-                };
+            .expect("failed to create the nav rail");
+            for section in schema::SECTIONS {
+                let text = wide(section);
                 SendMessageW(
-                    self.tab,
-                    TCM_INSERTITEMW,
-                    WPARAM(i),
-                    LPARAM(&mut item as *mut TCITEMW as isize),
+                    self.rail,
+                    LB_ADDSTRING,
+                    None,
+                    LPARAM(text.as_ptr() as isize),
                 );
             }
-            SendMessageW(self.tab, TCM_SETCURSEL, WPARAM(0), None);
+            SendMessageW(self.rail, LB_SETCURSEL, WPARAM(0), None);
+            SendMessageW(self.rail, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+            let _ = SetWindowTheme(self.rail, Wide::new("").pcwstr(), PCWSTR::null());
 
-            // The settings list for the selected section.
-            let list_class = Wide::new("LISTBOX");
+            // The key/value list.
+            let list_style = WS_CHILD.0
+                | WS_VISIBLE.0
+                | WS_CLIPSIBLINGS.0
+                | WS_TABSTOP.0
+                | WS_VSCROLL.0
+                | LBS_OWNERDRAWFIXED
+                | LBS_HASSTRINGS
+                | LBS_NOTIFY;
             self.list = CreateWindowExW(
-                WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0),
+                WINDOW_EX_STYLE(0),
                 list_class.pcwstr(),
                 PCWSTR::from_raw(std::ptr::null()),
-                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_TABSTOP,
-                10,
-                44,
-                550,
-                540,
+                WINDOW_STYLE(list_style),
+                0,
+                0,
+                self.px(LIST_W),
+                self.px(400),
                 self.hwnd,
                 HMENU(ID_LIST as *mut _),
                 None,
                 None,
             )
             .expect("failed to create the settings list");
+            SendMessageW(self.list, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+            let _ = SetWindowTheme(self.list, Wide::new("").pcwstr(), PCWSTR::null());
 
-            // Detail pane: the setting name, the editor, and the hint.
-            let static_class = Wide::new("Static");
-            let label_text = wide("");
-            self.label = CreateWindowExW(
+            // The search field.
+            let edit_class = Wide::new("Edit");
+            let search_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32;
+            self.search = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                static_class.pcwstr(),
-                PCWSTR(label_text.as_ptr()),
-                WS_CHILD | WS_VISIBLE,
-                575,
-                30,
-                405,
-                20,
+                edit_class.pcwstr(),
+                PCWSTR::from_raw(std::ptr::null()),
+                WINDOW_STYLE(search_style),
+                0,
+                0,
+                self.px(LIST_W),
+                self.px(FIELD_H),
                 self.hwnd,
-                HMENU(ID_LABEL as *mut _),
+                HMENU(ID_SEARCH as *mut _),
                 None,
                 None,
             )
-            .expect("failed to create the detail label");
+            .expect("failed to create the search field");
+            set_text(self.search, SEARCH_PLACEHOLDER);
+            SendMessageW(self.search, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+            let _ = SetWindowTheme(self.search, Wide::new("").pcwstr(), PCWSTR::null());
 
-            let hint_text = wide("");
-            self.hint = CreateWindowExW(
+            // The value editors (created empty; rebuilt on selection change).
+            let edit_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32;
+            self.editor = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                static_class.pcwstr(),
-                PCWSTR(hint_text.as_ptr()),
-                WS_CHILD | WS_VISIBLE,
-                575,
-                105,
-                405,
-                150,
+                edit_class.pcwstr(),
+                PCWSTR::from_raw(std::ptr::null()),
+                WINDOW_STYLE(edit_style),
+                0,
+                0,
+                200,
+                self.px(FIELD_H),
                 self.hwnd,
-                HMENU(ID_HINT as *mut _),
+                HMENU(ID_EDITOR as *mut _),
                 None,
                 None,
             )
-            .expect("failed to create the detail hint");
-
-            let status = wide("");
-            let static_class = Wide::new("Static");
-            self.status = CreateWindowExW(
+            .expect("failed to create the value editor");
+            SendMessageW(self.editor, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+            self.editor2 = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                static_class.pcwstr(),
-                PCWSTR(status.as_ptr()),
-                WS_CHILD | WS_VISIBLE,
-                10,
-                592,
-                970,
-                18,
+                edit_class.pcwstr(),
+                PCWSTR::from_raw(std::ptr::null()),
+                WINDOW_STYLE(edit_style),
+                0,
+                0,
+                200,
+                self.px(FIELD_H),
                 self.hwnd,
-                HMENU(ID_STATUS as *mut _),
+                HMENU(ID_EDITOR2 as *mut _),
                 None,
                 None,
             )
-            .expect("failed to create the status line");
+            .expect("failed to create the companion editor");
+            SendMessageW(self.editor2, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
 
-            self.create_buttons();
+            // The painted field that covers a drop-down control. It is
+            // created after the editors and raised again whenever a
+            // drop-down is rebuilt, so it always sits on top.
+            let overlay_class = Wide::new(OVERLAY_CLASS);
+            self.overlay = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                overlay_class.pcwstr(),
+                PCWSTR::from_raw(std::ptr::null()),
+                WINDOW_STYLE(WS_CHILD.0 | WS_CLIPSIBLINGS.0),
+                0,
+                0,
+                200,
+                self.px(FIELD_H),
+                self.hwnd,
+                HMENU::default(),
+                None,
+                Some(self as *mut App as *const core::ffi::c_void),
+            )
+            .expect("failed to create the value field overlay");
+
+            // The buttons.
+            let button_class = Wide::new("Button");
+            // The themed push button on this host is light and there is no
+            // dark-mode switch left in uxtheme, so the buttons are drawn by
+            // the app itself.
+            let btn_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW;
+            self.apply = make_button(
+                self.hwnd,
+                button_class.pcwstr(),
+                ID_APPLY,
+                "Save",
+                btn_style,
+            );
+            self.revert = make_button(
+                self.hwnd,
+                button_class.pcwstr(),
+                ID_REVERT,
+                "Revert",
+                btn_style,
+            );
+            self.browse = make_button(
+                self.hwnd,
+                button_class.pcwstr(),
+                ID_BROWSE,
+                "Browse...",
+                btn_style,
+            );
+            self.test = make_button(
+                self.hwnd,
+                button_class.pcwstr(),
+                ID_TEST,
+                "Test connection",
+                btn_style,
+            );
+            for hwnd in [self.apply, self.revert, self.browse, self.test] {
+                SendMessageW(hwnd, WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(0));
+                let _ = SetWindowTheme(hwnd, Wide::new("").pcwstr(), PCWSTR::null());
+            }
+
             self.refresh_list();
+            self.update_save_state();
+            self.layout();
         }
     }
 
-    /// The Apply / Revert buttons.
-    fn create_buttons(&mut self) {
-        unsafe {
-            let class = Wide::new("Button");
-            let apply = wide("Save");
-            let revert = wide("Reload");
-            CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                class.pcwstr(),
-                PCWSTR(apply.as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                575,
-                275,
-                140,
-                28,
-                self.hwnd,
-                HMENU(ID_APPLY as *mut _),
-                None,
-                None,
-            )
-            .expect("failed to create the Save button");
-
-            CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                class.pcwstr(),
-                PCWSTR(revert.as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                725,
-                275,
-                140,
-                28,
-                self.hwnd,
-                HMENU(ID_REVERT as *mut _),
-                None,
-                None,
-            )
-            .expect("failed to create the Reload button");
-        }
+    /// Handle a search query change.
+    fn apply_query(&mut self, raw: String) {
+        self.query = raw;
+        let keep = self
+            .selected
+            .and_then(|s| self.visible.iter().position(|v| v.key == s.key));
+        self.refresh_list();
+        // Try to restore the previous selection if it survived filtering.
+        let _ = keep;
     }
 }
+
+/// Draw one of the app's buttons.
+///
+/// The control keeps its own behaviour -- click, focus, keyboard -- and
+/// only the face and the label are drawn here.
+unsafe fn draw_button(app: &App, dis: &DRAWITEMSTRUCT) {
+    let hdc = dis.hDC;
+    let rc = dis.rcItem;
+    let w = rc.right - rc.left;
+    let h = rc.bottom - rc.top;
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let state = dis.itemState.0;
+    let enabled = state & ODS_DISABLED.0 == 0;
+    let pressed = state & ODS_SELECTED.0 != 0;
+    let focused = state & ODS_FOCUS.0 != 0;
+    let primary = dis.CtlID == ID_APPLY as u32;
+
+    let (fill, border, text_color) = if primary {
+        if enabled {
+            (
+                if pressed { 0x00A05A00 } else { C_ACCENT },
+                if pressed { 0x00A05A00 } else { C_ACCENT },
+                C_TEXT,
+            )
+        } else {
+            (0x00303030, 0x00343434, C_TEXT_3)
+        }
+    } else if enabled {
+        (
+            if pressed { 0x00282828 } else { 0x00303030 },
+            if focused { C_ACCENT } else { C_CARD_BORDER },
+            C_TEXT,
+        )
+    } else {
+        (0x00282828, 0x00323232, C_TEXT_3)
+    };
+
+    round_rect(hdc, 0, 0, w, h, app.px(4), Some(fill), Some(border));
+
+    let label = control_text(dis.hwndItem);
+    draw_text(
+        hdc,
+        0,
+        0,
+        w,
+        h,
+        &label,
+        app.fonts.body,
+        text_color,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    );
+}
+
+/// Create a themed push button.
+unsafe fn make_button(
+    parent: HWND,
+    class: PCWSTR,
+    id: usize,
+    text: &str,
+    style: u32,
+) -> HWND {
+    let title = Wide::new(text);
+    CreateWindowExW(
+        WINDOW_EX_STYLE(0),
+        class,
+        title.pcwstr(),
+        WINDOW_STYLE(style),
+        0,
+        0,
+        100,
+        28,
+        parent,
+        HMENU(id as *mut _),
+        None,
+        None,
+    )
+    .expect("failed to create a button")
+}
+
+// Re-export the LBS_* style bits as u32 for the listbox style mask.
+const LBS_OWNERDRAWFIXED: u32 = 0x0010;
+const BS_OWNERDRAW: u32 = 0x000B;
+const LBS_HASSTRINGS: u32 = 0x0040;
+const LBS_NOTIFY: u32 = 0x0001;
 
 /// Window procedure for the settings window.
 unsafe extern "system" fn window_proc(
@@ -946,9 +2468,6 @@ unsafe extern "system" fn window_proc(
 ) -> LRESULT {
     match msg {
         WM_CREATE => {
-            // `lparam` is a CREATESTRUCTW*, not the App. The App pointer
-            // rides along in `lpCreateParams`, which is what was handed to
-            // `CreateWindowExW` as `lpParam`.
             let cs = &*(lparam.0 as *const CREATESTRUCTW);
             let app_ptr = cs.lpCreateParams as *mut App;
             if !app_ptr.is_null() {
@@ -956,62 +2475,257 @@ unsafe extern "system" fn window_proc(
             }
             LRESULT(0)
         }
+        WM_GETMINMAXINFO => {
+            let mmi = &mut *(lparam.0 as *mut MINMAXINFO);
+            let dpi = GetDpiForWindow(hwnd).max(96);
+            mmi.ptMinTrackSize.x = 940 * dpi as i32 / 96;
+            mmi.ptMinTrackSize.y = 520 * dpi as i32 / 96;
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PRINT | WM_PRINTCLIENT => {
+            // Printing is how a capture of an occluded window is taken.
+            let hdc = HDC(wparam.0 as _);
+            if let Ok(parent) = GetParent(hwnd) {
+                if let Some(app) = app_from(parent) {
+                    paint_overlay(app, hwnd, hdc);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            if !hdc.is_invalid() {
+                if let Some(app) = app_from(hwnd) {
+                    paint_app(app, hdc);
+                }
+                let _ = EndPaint(hwnd, &ps);
+            }
+            LRESULT(0)
+        }
+        WM_PRINTCLIENT => {
+            let hdc = HDC(wparam.0 as _);
+            if let Some(app) = app_from(hwnd) {
+                paint_app(app, hdc);
+            }
+            LRESULT(0)
+        }
+        WM_PRINT => {
+            // A capture of a window that is behind other windows asks the
+            // window to draw itself. The children have to draw themselves
+            // too, or the capture shows the parent's paint with the
+            // controls missing from it.
+            let flags = (lparam.0 as usize) & !(PRF_CHILDREN as usize);
+            let hdc = HDC(wparam.0 as _);
+            if let Some(app) = app_from(hwnd) {
+                paint_app(app, hdc);
+            }
+            let overlay = app_from(hwnd).map(|app| app.overlay);
+            print_children(hwnd, hdc, flags, overlay);
+            LRESULT(0)
+        }
+        WM_MEASUREITEM => {
+            let mi = &mut *(lparam.0 as *mut MEASUREITEMSTRUCT);
+            let dpi = GetDpiForWindow(hwnd).max(96);
+            mi.itemHeight = (ROW_H * dpi as i32 / 96) as u32;
+            LRESULT(1)
+        }
+        WM_DRAWITEM => {
+            let dis = &*(lparam.0 as *const DRAWITEMSTRUCT);
+            if let Some(app) = app_from(hwnd) {
+                let button = dis.hwndItem == app.apply
+                    || dis.hwndItem == app.revert
+                    || dis.hwndItem == app.browse
+                    || dis.hwndItem == app.test;
+                if button {
+                    draw_button(app, dis);
+                } else {
+                    draw_list_item(app, dis);
+                }
+            }
+            LRESULT(1)
+        }
+        WM_CTLCOLORLISTBOX => {
+            let ctl = HWND(lparam.0 as *mut core::ffi::c_void);
+            if let Some(app) = app_from(hwnd) {
+                let brush = if ctl == app.rail {
+                    app.brushes.rail
+                } else {
+                    app.brushes.list
+                };
+                SetTextColor(HDC(wparam.0 as *mut core::ffi::c_void), COLORREF(C_TEXT));
+                SetBkMode(HDC(wparam.0 as *mut core::ffi::c_void), OPAQUE);
+                return LRESULT(brush.0 as isize);
+            }
+            LRESULT(0)
+        }
+        WM_CTLCOLOREDIT => {
+            if let Some(app) = app_from(hwnd) {
+                let ctl = HWND(lparam.0 as *mut core::ffi::c_void);
+                let color = if ctl == app.search && app.search_placeholder {
+                    C_TEXT_3
+                } else {
+                    C_TEXT
+                };
+                SetTextColor(HDC(wparam.0 as *mut core::ffi::c_void), COLORREF(color));
+                // The edit paints its own client with the brush from this
+                // message, so the brush has to be the colour of the field
+                // the window paints around it. A themed edit ignores
+                // TRANSPARENT here, and this build of Windows has no
+                // SetPreferredAppMode to switch the common controls to
+                // their dark theme.
+                SetBkMode(HDC(wparam.0 as *mut core::ffi::c_void), TRANSPARENT);
+                return LRESULT(app.brushes.field.0 as isize);
+            }
+            LRESULT(0)
+        }
+        WM_CTLCOLORBTN | WM_CTLCOLORSTATIC => {
+            if let Some(app) = app_from(hwnd) {
+                SetTextColor(HDC(wparam.0 as *mut core::ffi::c_void), COLORREF(C_TEXT));
+                SetBkMode(HDC(wparam.0 as *mut core::ffi::c_void), TRANSPARENT);
+                return LRESULT(app.brushes.card.0 as isize);
+            }
+            LRESULT(0)
+        }
+        WM_SIZE => {
+            if let Some(app) = app_from(hwnd) {
+                app.layout();
+            }
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            if let Some(app) = app_from(hwnd) {
+                let dpi = GetDpiForWindow(hwnd).max(96);
+                app.rebuild_fonts(dpi);
+                app.layout();
+            }
+            let rect = &*(lparam.0 as *const RECT);
+            let _ = MoveWindow(
+                hwnd,
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                true,
+            );
+            LRESULT(0)
+        }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as usize;
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
-            // A control notification can arrive while the handler above is
-            // still running (the editor's own notification is the common
-            // case). Re-entering the handler would create a second live
-            // `&mut App` aliasing the first, which is undefined behaviour.
-            // The re-entrant notification is dropped; the state it would
-            // have changed is already reflected in the controls.
             if app_is_busy(hwnd) {
                 return LRESULT(0);
             }
             set_app_busy(hwnd, true);
-            match (id, code) {
-                (ID_APPLY, _) => {
+            match id {
+                ID_APPLY => {
                     if let Some(app) = app_from(hwnd) {
                         // Read the editor at the moment of the click, then
                         // validate before writing.
-                        if let (Some(spec), Some(raw)) = (app.selected, app.read_editor()) {
-                            match schema::validate_value(spec, &raw) {
-                                Ok(_) => {
-                                    app.pending = Some((spec.key.to_string(), raw));
-                                    app.apply_pending();
+                        if let Some(spec) = app.selected {
+                            let raw = app
+                                .ed_spec
+                                .and_then(|s| app.read_editor(app.editor, s));
+                            if let Some(raw) = raw {
+                                match schema::validate_value(spec, &raw) {
+                                    Ok(_) => {
+                                        app.stage(spec, &raw);
+                                        app.apply_pending();
+                                    }
+                                    Err(e) => app.set_message(&format!("{}: {e}", spec.label)),
                                 }
-                                Err(e) => app.set_status(&format!("{}: {}", spec.label, e)),
                             }
                         }
                     }
                 }
-                (ID_REVERT, _) => {
+                ID_REVERT => {
                     if let Some(app) = app_from(hwnd) {
                         app.reload();
-                        app.set_status("Reloaded the values on disk.");
+                        app.set_message("Reverted to the values on disk.");
                     }
                 }
-                (ID_LIST, _) => {
+                ID_BROWSE => {
                     if let Some(app) = app_from(hwnd) {
-                        let idx = unsafe { SendMessageW(app.list, LB_GETCURSEL, None, None) }.0 as i32;
-                        app.selected = app.visible.get(idx as usize).copied();
-                        app.pending = None;
+                        if let Some(spec) = app.selected {
+                            app.browse(spec);
+                        }
+                    }
+                }
+                ID_TEST => {
+                    if let Some(app) = app_from(hwnd) {
+                        app.test_connection();
+                    }
+                }
+                ID_RAIL => {
+                    if let Some(app) = app_from(hwnd) {
+                        app.selected = None;
+                        app.refresh_list();
+                        let _ = SetFocus(app.editor);
+                    }
+                }
+                ID_LIST => {
+                    if let Some(app) = app_from(hwnd) {
+                        let row = app.selected_row();
+                        app.selected = app.visible.get(row.max(0) as usize).copied();
                         app.refresh_detail();
+                        let _ = SetFocus(app.editor);
                     }
                 }
-                (ID_EDITOR, _) => {
-                    // The editor changed. Stage the new value so the status
-                    // line shows it is unsaved.
-                    //
-                    // The detail pane is NOT rebuilt here: the notification
-                    // arrives from the editor control itself, so rebuilding
-                    // would destroy the control mid-notification and
-                    // re-enter this handler with two live `&mut App`
-                    // borrows. Only the status text changes.
+                ID_EDITOR | ID_EDITOR2 => {
                     if let Some(app) = app_from(hwnd) {
-                        if let (Some(spec), Some(raw)) = (app.selected, app.read_editor()) {
-                            app.pending = Some((spec.key.to_string(), raw));
-                            app.set_status(&format!("{key} is unsaved.", key = spec.key));
+                        let (editor, spec) = if id == ID_EDITOR {
+                            (app.editor, app.ed_spec)
+                        } else {
+                            (app.editor2, app.ed_spec2)
+                        };
+                        if let Some(spec) = spec {
+                            if let Some(raw) = app.read_editor(editor, spec) {
+                                app.stage(spec, &raw);
+                            }
+                        }
+                        // The painted field shows the same value.
+                        if !app.overlay.is_invalid() {
+                            let _ = InvalidateRect(app.overlay, None, false);
+                        }
+                    }
+                }
+                ID_SEARCH => {
+                    // EN_CHANGE: the search text changed. Apply the classic
+                    // placeholder trick (comctl32 v6 cue banners are not
+                    // available on this host).
+                    let en_change = code == 0x0300;
+                    let en_killfocus = code == 0x0200;
+                    let en_setfocus = code == 0x0100;
+                    if let Some(app) = app_from(hwnd) {
+                        if en_setfocus && app.search_placeholder {
+                            // Select all so the next keystroke replaces the
+                            // placeholder.
+                            SendMessageW(app.search, EM_SETSEL, WPARAM(0), LPARAM(-1));
+                        } else if en_killfocus {
+                            if app.query.is_empty() {
+                                app.search_placeholder = true;
+                                set_text(app.search, SEARCH_PLACEHOLDER);
+                            }
+                        } else if en_change {
+                            let text = control_text(app.search);
+                            if app.search_placeholder {
+                                if text == SEARCH_PLACEHOLDER {
+                                    // Still the placeholder; no query.
+                                } else if let Some(rest) = text.strip_prefix(SEARCH_PLACEHOLDER) {
+                                    app.search_placeholder = false;
+                                    app.apply_query(rest.to_string());
+                                    set_text(app.search, rest);
+                                    SendMessageW(app.search, EM_SETSEL, WPARAM(0), LPARAM(-1));
+                                } else {
+                                    app.search_placeholder = false;
+                                    app.apply_query(text);
+                                }
+                            } else {
+                                app.apply_query(text);
+                            }
+                            // Redraw the search field with the new text color.
+                            let _ = InvalidateRect(app.search, None, true);
                         }
                     }
                 }
@@ -1020,34 +2734,51 @@ unsafe extern "system" fn window_proc(
             set_app_busy(hwnd, false);
             LRESULT(0)
         }
-        WM_NOTIFY => {
-            let nmhdr = &*(lparam.0 as *const NMHDR);
-            if nmhdr.idFrom as usize == ID_TAB && nmhdr.code == TCN_SELCHANGE {
+        WM_TIMER => {
+            if wparam.0 == TIMER_STATUS {
                 if let Some(app) = app_from(hwnd) {
-                    app.selected = None;
-                    app.pending = None;
-                    app.refresh_list();
+                    // Catch a rail change whose notification never arrived.
+                    if app.rail_index() != app.shown_section {
+                        app.selected = None;
+                        app.refresh_list();
+                    }
+                    update_daemon_state(app);
                 }
             }
             LRESULT(0)
         }
-        WM_TIMER => {
-            if wparam.0 == TIMER_STATUS {
-                if let Some(app) = app_from(hwnd) {
-                    // Catch a tab change whose notification never arrived.
-                    // `refresh_list` is a no-op when the tab has not
-                    // changed, so this costs one message per second.
-                    if app.tab_index() != app.shown_tab {
-                        app.selected = None;
-                        app.pending = None;
-                        app.refresh_list();
-                    }
-                    update_status_line(app);
+        WM_TEST_DONE => {
+            if let Some(app) = app_from(hwnd) {
+                let result = app.test_result.lock().unwrap().clone();
+                if let Some(text) = result {
+                    app.set_message(&text);
                 }
             }
             LRESULT(0)
         }
         WM_DESTROY => {
+            if let Some(app) = app_from(hwnd) {
+                for font in [
+                    app.fonts.body,
+                    app.fonts.strong,
+                    app.fonts.cap,
+                    app.fonts.title,
+                ] {
+                    if !font.0.is_null() {
+                        let _ = DeleteObject(HGDIOBJ(font.0));
+                    }
+                }
+                for brush in [
+                    app.brushes.field,
+                    app.brushes.rail,
+                    app.brushes.list,
+                    app.brushes.card,
+                ] {
+                    if !brush.0.is_null() {
+                        let _ = DeleteObject(HGDIOBJ(brush.0));
+                    }
+                }
+            }
             PostQuitMessage(0);
             LRESULT(0)
         }
@@ -1060,11 +2791,6 @@ unsafe extern "system" fn window_proc(
 }
 
 /// Borrow the `App` stored on the window.
-///
-/// The lifetime is a lie on purpose: the `App` lives on `main`'s stack for
-/// as long as the message loop runs. The borrow is only ever taken for the
-/// duration of one handler, and `app_is_busy` keeps a second borrow from
-/// overlapping with the first.
 unsafe fn app_from(hwnd: HWND) -> Option<&'static mut App> {
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut App;
     if ptr.is_null() {
@@ -1072,6 +2798,48 @@ unsafe fn app_from(hwnd: HWND) -> Option<&'static mut App> {
     } else {
         Some(&mut *ptr)
     }
+}
+
+/// Print every child window into the parent's DC, in z-order.
+unsafe fn print_children(parent: HWND, hdc: HDC, flags: usize, overlay: Option<HWND>) {
+    // The vector has to live in one place for the whole enumeration: a
+    // callback that pushes into a stack vector writes into a buffer that
+    // reallocation has already moved, and the later children are lost.
+    let kids: *mut Vec<HWND> = Box::into_raw(Box::new(Vec::new()));
+    EnumChildWindows(parent, Some(collect_child), LPARAM(kids as isize));
+    let list = &*kids;
+    let order: Vec<HWND> = list.clone();
+    for kid in order.iter().copied() {
+        if Some(kid) == overlay {
+            continue;
+        }
+        print_one(parent, hdc, flags, kid);
+    }
+    // The overlay sits on top of the control it covers, so it prints last.
+    if let Some(o) = overlay {
+        print_one(parent, hdc, flags, o);
+    }
+    drop(Box::from_raw(kids));
+}
+
+/// Print one child window into the parent's DC at the child's own origin.
+unsafe fn print_one(parent: HWND, hdc: HDC, flags: usize, kid: HWND) {
+    let mut rc = RECT::default();
+    let _ = GetWindowRect(kid, &mut rc);
+    let mut pt = POINT { x: rc.left, y: rc.top };
+    let _ = ScreenToClient(parent, &mut pt);
+    let _ = SetViewportOrgEx(hdc, pt.x, pt.y, None);
+    // WM_PRINT takes the device context in wParam and the flags in lParam.
+    let _ = SendMessageW(kid, WM_PRINT, WPARAM(hdc.0 as usize), LPARAM(flags as isize));
+}
+
+/// Collect a child window for `print_children`.
+unsafe extern "system" fn collect_child(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let vec = lparam.0 as *mut Vec<HWND>;
+    if !vec.is_null() {
+        (*vec).push(hwnd);
+    }
+    TRUE
 }
 
 /// Whether a handler is already running for this window.
@@ -1089,8 +2857,8 @@ unsafe fn set_app_busy(hwnd: HWND, busy: bool) {
     }
 }
 
-/// Refresh the status line with the daemon's live state.
-fn update_status_line(app: &mut App) {
+/// Refresh the daemon's live state in the bottom bar.
+fn update_daemon_state(app: &mut App) {
     let daemon = match voxtype::daemon_status::running_version() {
         voxtype::daemon_status::DaemonVersion::Running(v) => format!("daemon {v} running"),
         voxtype::daemon_status::DaemonVersion::NotRunning => "daemon not running".to_string(),
@@ -1101,7 +2869,5 @@ fn update_status_line(app: &mut App) {
     let state = std::fs::read_to_string(Config::runtime_dir().join("state"))
         .map(|s| s.trim().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
-    app.set_status(&format!("{daemon} · state: {state}"));
+    app.set_daemon_state(&format!("{daemon} · state: {state}"));
 }
-
-
