@@ -889,7 +889,17 @@ impl App {
             self.set_message("Set a remote address and port first.");
             return;
         };
-        let url = format!("{}/v1/models", base.trim_end_matches('/'));
+        // The base may already end in /v1 -- an endpoint written as
+        // "http://host:8090/v1" is the same server as "http://host:8090".
+        // Drop that component before adding the path, the way the
+        // transcriber does.
+        let trimmed = base.trim_end_matches('/');
+        let base = trimmed
+            .strip_suffix("/v1")
+            .filter(|stem| stem.ends_with('/') || stem.contains("://"))
+            .unwrap_or(trimmed)
+            .trim_end_matches('/');
+        let url = format!("{base}/v1/models");
         let key = self
             .pending
             .get("whisper.remote_api_key")
