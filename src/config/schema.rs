@@ -435,6 +435,26 @@ pub const CONFIG_KEYS: &[KeySpec] = &[
     )
     .for_engine("whisper"),
     spec(
+        "whisper.remote_host",
+        "whisper",
+        "remote_host",
+        KeyType::String,
+        "Engine",
+        "Remote address",
+        "Host name or IP address of the remote transcription server. Pair it with Remote port; used only when mode = remote.",
+    )
+    .for_engine("whisper"),
+    spec(
+        "whisper.remote_port",
+        "whisper",
+        "remote_port",
+        KeyType::Int { min: 1, max: 65535 },
+        "Engine",
+        "Remote port",
+        "TCP port of the remote transcription server. Used only when mode = remote.",
+    )
+    .for_engine("whisper"),
+    spec(
         "whisper.remote_api_key",
         "whisper",
         "remote_api_key",
@@ -3376,6 +3396,11 @@ pub fn resolve(key: &str, cfg: &Config) -> Option<Json> {
         },
         "whisper.initial_prompt" => opt_str(cfg.whisper.initial_prompt.as_ref()),
         "whisper.remote_endpoint" => opt_str(cfg.whisper.remote_endpoint.as_ref()),
+        "whisper.remote_host" => opt_str(cfg.whisper.remote_host.as_ref()),
+        "whisper.remote_port" => match cfg.whisper.remote_port {
+            Some(port) => json!(port),
+            None => Json::Null,
+        },
         "whisper.remote_api_key" => opt_str(cfg.whisper.remote_api_key.as_ref()),
         "whisper.remote_model" => opt_str(cfg.whisper.remote_model.as_ref()),
         "whisper.gpu_isolation" => json!(cfg.whisper.gpu_isolation),

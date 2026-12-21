@@ -193,12 +193,12 @@ pub fn engine_model_check(config: &Config, models_dir: &Path, soniox_env_key: bo
     if engine == TranscriptionEngine::Whisper
         && config.whisper.effective_mode() == WhisperMode::Remote
     {
-        return match config.whisper.remote_endpoint {
+        return match config.whisper.remote_endpoint_url() {
             Some(ref endpoint) => Check::ok(ID, format!("Whisper remote mode: {endpoint}")),
             None => Check::error(
                 ID,
                 "Whisper remote mode selected but no endpoint is configured",
-                "Set [whisper] remote_endpoint in config.toml",
+                "Set [whisper] remote_host (with remote_port), or remote_endpoint, in config.toml",
             ),
         };
     }

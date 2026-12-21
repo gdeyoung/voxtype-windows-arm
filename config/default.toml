@@ -154,6 +154,17 @@ on_demand_loading = false
 # remote_model = "whisper-1"                      # Model to request from server
 # remote_api_key = "sk-..."                       # Or use VOXTYPE_WHISPER_API_KEY env var
 # remote_timeout_secs = 30
+#
+# Or give the address and port separately. These win over remote_endpoint:
+# remote_host = "192.168.1.100"
+# remote_port = 8080
+#
+# remote_host alone is fine too; remote_port is only needed when the server
+# listens somewhere other than the default port.
+# remote_host = "192.168.1.100"
+#
+# A host may carry its own scheme and port ("https://example.com:9000"), and
+# an IPv6 address is written "[::1]" or "::1".
 
 # [parakeet]
 # Parakeet configuration (only used when engine = "parakeet")

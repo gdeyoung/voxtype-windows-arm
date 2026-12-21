@@ -58,15 +58,13 @@ enum Reply {
 impl RemoteTranscriber {
     /// Create a new remote transcriber from config
     pub fn new(config: &WhisperConfig) -> Result<Self, TranscribeError> {
-        let endpoint = config
-            .remote_endpoint
-            .as_ref()
-            .ok_or_else(|| {
-                TranscribeError::ConfigError(
-                    "remote_endpoint is required when mode = 'remote'".into(),
-                )
-            })?
-            .clone();
+        let endpoint = config.remote_endpoint_url().ok_or_else(|| {
+            TranscribeError::ConfigError(
+                "a remote address is required when mode = 'remote': set remote_host (with \
+                 remote_port), or remote_endpoint with a full URL"
+                    .into(),
+            )
+        })?;
 
         // Validate endpoint URL format
         if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {

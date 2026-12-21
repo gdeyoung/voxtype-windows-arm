@@ -300,8 +300,22 @@ pub(crate) fn apply_cli_overrides(config: &mut config::Config, cli: &Cli) -> Opt
     if cli.eager_processing {
         config.whisper.eager_processing = true;
     }
+    // The remote address has two spellings: a full URL (`remote_endpoint`)
+    // or a host plus port (`remote_host` + `remote_port`). An explicit CLI
+    // spelling wins over the other one the config file may carry, otherwise
+    // the flag would be silently ignored: `remote_host` outranks
+    // `remote_endpoint` everywhere else.
     if let Some(ref endpoint) = cli.remote_endpoint {
         config.whisper.remote_endpoint = Some(endpoint.clone());
+        config.whisper.remote_host = None;
+        config.whisper.remote_port = None;
+    }
+    if let Some(ref host) = cli.remote_host {
+        config.whisper.remote_host = Some(host.clone());
+        config.whisper.remote_endpoint = None;
+    }
+    if let Some(port) = cli.remote_port {
+        config.whisper.remote_port = Some(port);
     }
     if let Some(ref model) = cli.remote_model {
         config.whisper.remote_model = Some(model.clone());

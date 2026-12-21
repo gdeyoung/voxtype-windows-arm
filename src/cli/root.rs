@@ -264,6 +264,26 @@ pub struct Cli {
     )]
     pub remote_endpoint: Option<String>,
 
+    /// Host name or IP address of the remote server (for remote whisper mode)
+    ///
+    /// Wins over --remote-endpoint when both are given.
+    #[arg(
+        long,
+        value_name = "HOST",
+        help_heading = "Whisper",
+        hide_short_help = true
+    )]
+    pub remote_host: Option<String>,
+
+    /// TCP port of the remote server (for remote whisper mode)
+    #[arg(
+        long,
+        value_name = "PORT",
+        help_heading = "Whisper",
+        hide_short_help = true
+    )]
+    pub remote_port: Option<u16>,
+
     /// Model name to send to remote server
     #[arg(
         long,

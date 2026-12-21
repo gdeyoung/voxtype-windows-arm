@@ -208,9 +208,27 @@ pub struct WhisperConfig {
 
     // --- Remote backend settings ---
     /// Remote server endpoint URL (e.g., "http://192.168.1.100:8080")
-    /// Required when mode = "remote"
+    ///
+    /// Used when `remote_host` is not set. Required when mode = "remote"
+    /// unless a host is configured.
     #[serde(default)]
     pub remote_endpoint: Option<String>,
+
+    /// Host name or IP address of the remote transcription server.
+    ///
+    /// Set this (with the optional `remote_port`) instead of
+    /// `remote_endpoint` when the server has a plain address and port: the
+    /// URL is built from the two. When both are set the host wins, so the
+    /// endpoint only acts as the fallback for a missing host.
+    #[serde(default)]
+    pub remote_host: Option<String>,
+
+    /// TCP port of the remote transcription server.
+    ///
+    /// Only used together with `remote_host`. A port already present in the
+    /// host (e.g. "example.com:9000") wins over this one.
+    #[serde(default)]
+    pub remote_port: Option<u16>,
 
     /// Model name to send to remote server (default: "whisper-1")
     #[serde(default)]
@@ -267,6 +285,125 @@ impl WhisperConfig {
         }
         WhisperMode::default()
     }
+
+    /// The remote endpoint URL to talk to.
+    ///
+    /// `remote_host` wins over `remote_endpoint`: a host (with the optional
+    /// `remote_port`) is turned into a URL, and `remote_endpoint` is only
+    /// consulted when the host is missing or blank. Both spellings go
+    /// through the same normalization, so the result always starts with
+    /// `http://` or `https://`.
+    ///
+    /// Host rules:
+    ///
+    /// * A scheme in the host is kept (`https://host` stays https); a host
+    ///   without one gets `http://`.
+    /// * A port already in the host wins over `remote_port`, so
+    ///   `example.com:9000` stays on 9000 even with `remote_port = 8080`.
+    /// * A bare IPv6 literal is bracketed so it can carry a port: `::1`
+    ///   becomes `[::1]`, and `[::1]:8080` is left alone.
+    /// * Trailing slashes are dropped, so `example.com/` does not become
+    ///   `http://example.com/`.
+    ///
+    /// `remote_port` only applies to `remote_host`; on its own, without a
+    /// host, it is ignored.
+    pub fn remote_endpoint_url(&self) -> Option<String> {
+        let host = self.remote_host.as_deref().unwrap_or_default().trim();
+        if !host.is_empty() {
+            return Some(build_host_url(host, self.remote_port));
+        }
+        self.remote_endpoint
+            .as_deref()
+            .map(str::trim)
+            .filter(|endpoint| !endpoint.is_empty())
+            .map(normalize_endpoint)
+    }
+}
+
+/// Split an optional `scheme://` prefix off the front of `value`.
+///
+/// A value without a scheme gets `http`, matching the way a bare host is
+/// treated.
+fn split_scheme(value: &str) -> (&str, &str) {
+    match value.find("://") {
+        // Only a leading scheme counts; a "://" further along is part of a
+        // path, not a scheme.
+        Some(idx) if idx > 0 && !value[..idx].contains('/') => {
+            (&value[..idx], &value[idx + 3..])
+        }
+        _ => ("http", value),
+    }
+}
+
+/// Normalize a full endpoint URL.
+///
+/// The scheme is kept as written and `http://` is added when the endpoint
+/// has none. Trailing slashes are dropped.
+fn normalize_endpoint(endpoint: &str) -> String {
+    let (scheme, rest) = split_scheme(endpoint.trim());
+    format!("{}://{}", scheme, rest.trim_end_matches('/'))
+}
+
+/// Build a URL from a host (with an optional port).
+///
+/// The host may carry a scheme, a port, and an IPv6 literal; see
+/// [`WhisperConfig::remote_endpoint_url`] for the rules.
+fn build_host_url(host: &str, remote_port: Option<u16>) -> String {
+    let (scheme, rest) = split_scheme(host.trim());
+    // A trailing slash would otherwise turn "example.com/" into
+    // "http://example.com/".
+    let rest = rest.trim_end_matches('/');
+    // Split the authority from any path so the port lands on the host.
+    let (authority, path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let (host_part, embedded_port) = split_authority_port(authority);
+    // A port already in the host wins over the configured one.
+    let port = embedded_port.unwrap_or_else(|| {
+        remote_port
+            .map(|port| format!(":{port}"))
+            .unwrap_or_default()
+    });
+    format!("{scheme}://{host_part}{port}{path}")
+}
+
+/// Split an authority into its host part and the port it already carries.
+///
+/// A bracketed IPv6 literal (`[::1]`, `[::1]:9000`) keeps its brackets; a
+/// bare literal (`::1`) is bracketed here so a port can be appended to it.
+/// The returned port is the one written in the authority, if any.
+fn split_authority_port(authority: &str) -> (String, Option<String>) {
+    if let Some(stripped) = authority.strip_prefix('[') {
+        // Bracketed IPv6: "[::1]" or "[::1]:9000".
+        if let Some(close) = stripped.find(']') {
+            let host = authority[..close + 2].to_string();
+            let port = authority[close + 2..]
+                .strip_prefix(':')
+                .filter(|port| !port.is_empty())
+                .map(|port| format!(":{port}"));
+            return (host, port);
+        }
+        // Unclosed bracket: treat the authority as a plain host.
+        return (authority.to_string(), None);
+    }
+    match authority.matches(':').count() {
+        0 => (authority.to_string(), None),
+        // Exactly one colon: "host:port". The port in the host wins over the
+        // configured one.
+        1 => {
+            let (host, port) = authority.split_once(':').unwrap();
+            let port = if port.is_empty() {
+                None
+            } else {
+                Some(format!(":{port}"))
+            };
+            (host.to_string(), port)
+        }
+        // More than one colon: a bare IPv6 literal such as "::1". It carries
+        // no port of its own, so bracket it and let the caller add one.
+        _ => (format!("[{authority}]"), None),
+    }
 }
 
 impl Default for WhisperConfig {
@@ -304,6 +441,8 @@ impl Default for WhisperConfig {
             max_loaded_models: default_max_loaded_models(),
             cold_model_timeout_secs: default_cold_model_timeout(),
             remote_endpoint: None,
+            remote_host: None,
+            remote_port: None,
             remote_model: None,
             remote_api_key: None,
             remote_timeout_secs: None,

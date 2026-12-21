@@ -424,6 +424,12 @@ pub fn load_config(path: Option<&Path>) -> Result<Config, VoxtypeError> {
     // Remote whisper
     if let Ok(endpoint) = std::env::var("VOXTYPE_REMOTE_ENDPOINT") {
         config.whisper.remote_endpoint = Some(endpoint);
+        // The variable names one spelling of the address, so it wins over
+        // the file's `remote_host`/`remote_port` the same way every other
+        // environment override here does. Leaving the host in place would
+        // make the variable silently lose to it.
+        config.whisper.remote_host = None;
+        config.whisper.remote_port = None;
     }
     if let Ok(key) = std::env::var("VOXTYPE_WHISPER_API_KEY") {
         config.whisper.remote_api_key = Some(key);

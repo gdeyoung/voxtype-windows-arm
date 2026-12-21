@@ -5,7 +5,7 @@
 use clap::CommandFactory;
 use std::env;
 use std::io::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 // Include the CLI module tree. The CLI lives under src/cli/, with mod.rs as
 // its entry; we attach it to the build-script's own crate via #[path] so

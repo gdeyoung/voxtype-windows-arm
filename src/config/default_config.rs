@@ -203,6 +203,17 @@ translate = false
 #   - OpenAI API: "https://api.openai.com"
 # remote_endpoint = "http://192.168.1.100:8080"
 #
+# Or give the address and port separately. These win over remote_endpoint:
+# remote_host = "192.168.1.100"
+# remote_port = 8080
+#
+# remote_host alone is fine too; remote_port is only needed when the server
+# listens somewhere other than the default port.
+# remote_host = "192.168.1.100"
+#
+# A host may carry its own scheme and port ("https://example.com:9000"), and
+# an IPv6 address is written "[::1]" or "::1".
+#
 # Model name to send to remote server (default: "whisper-1")
 # remote_model = "whisper-1"
 #

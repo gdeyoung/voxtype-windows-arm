@@ -217,6 +217,8 @@ windows = { version = "0.58", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Controls",
+    # GetOpenFileNameW, for the Browse button next to path-valued settings.
+    "Win32_UI_Controls_Dialogs",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_HiDpi",
@@ -224,6 +226,8 @@ windows = { version = "0.58", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_WindowsProgramming",
     "Win32_Graphics_Gdi",
+    # DwmSetWindowAttribute, for the dark title bar and caption colour.
+    "Win32_Graphics_Dwm",
     "Win32_System_DataExchange",
     "Win32_System_Memory",
     "Win32_System_Diagnostics_Debug",

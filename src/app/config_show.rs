@@ -175,6 +175,20 @@ pub(crate) async fn show_config(config: &config::Config) -> anyhow::Result<()> {
     if let Some(gpu_device) = config.whisper.gpu_device {
         println!("  gpu_device = {}", gpu_device);
     }
+    if let Some(ref endpoint) = config.whisper.remote_endpoint {
+        println!("  remote_endpoint = {:?}", endpoint);
+    }
+    if let Some(ref host) = config.whisper.remote_host {
+        println!("  remote_host = {:?}", host);
+    }
+    if let Some(port) = config.whisper.remote_port {
+        println!("  remote_port = {}", port);
+    }
+    // The resolved address, so a host/port-only configuration is visible
+    // without reading the file that spells it out.
+    if let Some(url) = config.whisper.remote_endpoint_url() {
+        println!("  remote_url = {:?}", url);
+    }
 
     // Show Parakeet status
     println!("\n[parakeet]");

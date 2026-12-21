@@ -424,6 +424,14 @@ impl Icons {
     }
 }
 
+/// The application icon, loaded on demand.
+///
+/// The settings window uses it so the window carries the app's identity
+/// instead of the default generic one.
+pub fn app_icon() -> windows::Win32::UI::WindowsAndMessaging::HICON {
+    load_icon(include_bytes!("../assets/icon.png"), "voxtype-app.ico")
+}
+
 /// Wrap a PNG in an `.ico` container and load it as an icon.
 fn load_icon(png: &[u8], name: &str) -> windows::Win32::UI::WindowsAndMessaging::HICON {
     let dir = crate::config::Config::runtime_dir();
