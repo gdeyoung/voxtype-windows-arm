@@ -78,7 +78,7 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    EnumChildWindows, GetClientRect, GetMessageW, GetParent, GetWindowRect,
+    EnumChildWindows, GetClientRect, GetMessageW, GetWindowRect,
     GetWindowLongPtrW, LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW,
     SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, SetTimer,
     ShowWindow, TranslateMessage,    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
@@ -88,7 +88,7 @@ CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL, ES_NUMBER,
     MB_ICONERROR, MB_OK, MessageBoxW, MINMAXINFO, MSG, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE,
     WINDOW_STYLE,
     WNDCLASSW, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_PRINT,
-    WM_PRINTCLIENT, PRF_CHILDREN, PRF_CLIENT, PRF_ERASEBKGND, PRF_NONCLIENT,
+    WM_PRINTCLIENT, PRF_CHILDREN,
     WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM,
     WM_ERASEBKGND, WM_GETMINMAXINFO, WM_GETTEXT, WM_GETTEXTLENGTH, WM_MEASUREITEM,
     WM_NCHITTEST, WM_PAINT, WM_SETFONT, WM_SETICON, WM_SIZE, WM_TIMER, WS_CHILD, WS_CLIPCHILDREN,
@@ -2493,16 +2493,6 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_ERASEBKGND => LRESULT(1),
-        WM_PRINT | WM_PRINTCLIENT => {
-            // Printing is how a capture of an occluded window is taken.
-            let hdc = HDC(wparam.0 as _);
-            if let Ok(parent) = GetParent(hwnd) {
-                if let Some(app) = app_from(parent) {
-                    paint_overlay(app, hwnd, hdc);
-                }
-            }
-            LRESULT(0)
-        }
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
@@ -2816,7 +2806,7 @@ unsafe fn print_children(parent: HWND, hdc: HDC, flags: usize, overlay: Option<H
     // callback that pushes into a stack vector writes into a buffer that
     // reallocation has already moved, and the later children are lost.
     let kids: *mut Vec<HWND> = Box::into_raw(Box::new(Vec::new()));
-    EnumChildWindows(parent, Some(collect_child), LPARAM(kids as isize));
+    let _ = EnumChildWindows(parent, Some(collect_child), LPARAM(kids as isize));
     let list = &*kids;
     let order: Vec<HWND> = list.clone();
     for kid in order.iter().copied() {
