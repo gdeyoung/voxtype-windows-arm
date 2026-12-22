@@ -47,7 +47,7 @@ use std::time::Duration;
 
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    BOOL, COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, TRUE, WPARAM,
+    BOOL, COLORREF, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, TRUE, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR,
@@ -165,13 +165,53 @@ fn fatal(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-/// Turn any panic into a message box instead of a silent exit.
+/// UTC time for the panic report, without a date-time dependency
+/// (civil-from-days, Howard Hinnant's algorithm).
+fn panic_timestamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let (h, m, s) = ((secs % 86_400) / 3_600, (secs % 3_600) / 60, secs % 60);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mth = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if mth <= 2 { y + 1 } else { y };
+    format!("{y:04}-{mth:02}-{d:02} {h:02}:{m:02}:{s:02} UTC")
+}
+
+/// Turn any panic into a message box instead of a silent exit, and keep a
+/// copy in the runtime directory next to the daemon log: a panic inside the
+/// WndProc cannot unwind, so the process aborts as soon as the dialog is
+/// dismissed and the dialog is otherwise the only trace it ever existed.
 fn install_panic_dialog() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let message = format!(
             "Voxtype Settings hit a problem and has to close.\n\n{info}"
         );
+        let report = format!(
+            "[{}]\n{message}\n{}\n\n",
+            panic_timestamp(),
+            std::backtrace::Backtrace::force_capture()
+        );
+        let dir = Config::runtime_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("settings-panic.log"))
+        {
+            use std::io::Write;
+            let _ = file.write_all(report.as_bytes());
+        }
         unsafe {
             let text = Wide::new(&message);
             let title = Wide::new("Voxtype Settings");
@@ -624,7 +664,12 @@ impl App {
                 _ => self.px(FIELD_H),
             };
 
-            let editor = CreateWindowExW(
+            // Creating a child control can fail on a healthy desktop (a parent
+            // being torn down, USER objects exhausted). This runs inside the
+            // WndProc, which cannot unwind: a panic here aborts the process
+            // once the dialog is dismissed. Report it and carry on with an
+            // empty editor instead — every SendMessage to it is a harmless no-op.
+            let editor = match CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 class.pcwstr(),
                 title.pcwstr(),
@@ -637,8 +682,18 @@ impl App {
                 HMENU(id as *mut _),
                 None,
                 None,
-            )
-            .expect("failed to create the value editor");
+            ) {
+                Ok(h) if !h.is_invalid() => h,
+                _ => {
+                    let err = GetLastError();
+                    self.set_message(&format!(
+                        "Could not create the editor for {} (error {}). Select the row again.",
+                        spec.label,
+                        err.0
+                    ));
+                    HWND::default()
+                }
+            };
 
             match kind {
                 ControlKind::Checkbox => {
@@ -908,13 +963,13 @@ impl App {
             .unwrap_or_default();
         let hwnd_raw = self.hwnd.0 as isize;
         let slot = Arc::clone(&self.test_result);
-        *slot.lock().unwrap() = None;
+        *slot.lock().unwrap_or_else(|p| p.into_inner()) = None;
 
         self.set_message(&format!("Testing {url}..."));
 
         std::thread::spawn(move || {
             let outcome = probe(&url, &key);
-            *slot.lock().unwrap() = Some(outcome);
+            *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
             unsafe {
                 let _ = PostMessageW(
                     HWND(hwnd_raw as *mut core::ffi::c_void),
@@ -2446,7 +2501,9 @@ unsafe fn make_button(
     style: u32,
 ) -> HWND {
     let title = Wide::new(text);
-    CreateWindowExW(
+    // Never panic here: this runs inside the WndProc when the detail pane
+    // rebuilds, and a panic there aborts the process (see build_editor).
+    match CreateWindowExW(
         WINDOW_EX_STYLE(0),
         class,
         title.pcwstr(),
@@ -2459,8 +2516,10 @@ unsafe fn make_button(
         HMENU(id as *mut _),
         None,
         None,
-    )
-    .expect("failed to create a button")
+    ) {
+        Ok(h) if !h.is_invalid() => h,
+        _ => HWND::default(),
+    }
 }
 
 // Re-export the LBS_* style bits as u32 for the listbox style mask.
@@ -2468,6 +2527,9 @@ const LBS_OWNERDRAWFIXED: u32 = 0x0010;
 const BS_OWNERDRAW: u32 = 0x000B;
 const LBS_HASSTRINGS: u32 = 0x0040;
 const LBS_NOTIFY: u32 = 0x0001;
+/// The only listbox notification the selection handlers act on; focus
+/// notifications (4, 5) must not rebuild the detail pane.
+const LBN_SELCHANGE: u32 = 0x0001;
 
 /// Window procedure for the settings window.
 unsafe extern "system" fn window_proc(
@@ -2669,27 +2731,40 @@ unsafe extern "system" fn window_proc(
                     }
                 }
                 ID_RAIL => {
-                    if let Some(app) = app_from(hwnd) {
-                        app.selected = None;
-                        app.refresh_list();
-                        // No SetFocus here: see the note in ID_LIST.
+                    // Only LBN_SELCHANGE. The rail also reports LBN_SETFOCUS /
+                    // LBN_KILLFOCUS; rebuilding the list on a focus change
+                    // would run inside whatever control is taking focus.
+                    if code == LBN_SELCHANGE {
+                        if let Some(app) = app_from(hwnd) {
+                            app.selected = None;
+                            app.refresh_list();
+                            // No SetFocus here: see the note in ID_LIST.
+                        }
                     }
                 }
                 ID_LIST => {
-                    if let Some(app) = app_from(hwnd) {
-                        let row = app.selected_row();
-                        app.selected = app.visible.get(row.max(0) as usize).copied();
-                        app.refresh_detail();
-                        // Deliberately NOT SetFocus(app.editor) here. This
-                        // handler runs synchronously inside the listbox's own
-                        // WM_LBUTTONDOWN (via LBN_SELCHANGE). The listbox takes
-                        // focus on button-down (LBN_SETFOCUS) and cancels the
-                        // selection change if it loses focus before the click
-                        // completes, so moving focus to the editor here makes
-                        // the clicked row snap back to the previous one and the
-                        // detail pane never follows the mouse. Keyboard works
-                        // because no focus change happens on VK_DOWN. Focus
-                        // stays on the list; the user clicks into the editor.
+                    // Only LBN_SELCHANGE. The list also reports LBN_SETFOCUS /
+                    // LBN_KILLFOCUS, and a focus change is exactly what happens
+                    // when the user opens a dropdown or clicks into the editor:
+                    // rebuilding the detail pane on that notification destroys
+                    // the control the user is clicking, mid-click, and the
+                    // edit is lost (the new editor shows the old value).
+                    if code == LBN_SELCHANGE {
+                        if let Some(app) = app_from(hwnd) {
+                            let row = app.selected_row();
+                            app.selected = app.visible.get(row.max(0) as usize).copied();
+                            app.refresh_detail();
+                            // Deliberately NOT SetFocus(app.editor) here. This
+                            // handler runs synchronously inside the listbox's own
+                            // WM_LBUTTONDOWN (via LBN_SELCHANGE). The listbox takes
+                            // focus on button-down (LBN_SETFOCUS) and cancels the
+                            // selection change if it loses focus before the click
+                            // completes, so moving focus to the editor here makes
+                            // the clicked row snap back to the previous one and the
+                            // detail pane never follows the mouse. Keyboard works
+                            // because no focus change happens on VK_DOWN. Focus
+                            // stays on the list; the user clicks into the editor.
+                        }
                     }
                 }
                 ID_EDITOR | ID_EDITOR2 => {
@@ -2769,7 +2844,8 @@ unsafe extern "system" fn window_proc(
         }
         WM_TEST_DONE => {
             if let Some(app) = app_from(hwnd) {
-                let result = app.test_result.lock().unwrap().clone();
+                // A poisoned mutex must not abort the process from WM_TIMER.
+                let result = app.test_result.lock().unwrap_or_else(|p| p.into_inner()).clone();
                 if let Some(text) = result {
                     app.set_message(&text);
                 }
