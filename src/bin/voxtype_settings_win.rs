@@ -57,7 +57,7 @@ use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, CreatePen, CreateRoundRectRgn, CreateSolidBrush, DeleteObject,
     DrawTextW, EndPaint, FillRect, FillRgn, FrameRgn, GetTextExtentPoint32W, InvalidateRect,
     LineTo, MoveToEx, SelectObject,
-    ScreenToClient, SetBkMode, SetTextColor, SetViewportOrgEx, CLEARTYPE_QUALITY, DEFAULT_CHARSET, DEFAULT_PITCH, FF_DONTCARE,
+    ScreenToClient, SetBkColor, SetBkMode, SetTextColor, SetViewportOrgEx, CLEARTYPE_QUALITY, DEFAULT_CHARSET, DEFAULT_PITCH, FF_DONTCARE,
     FW_NORMAL, FW_SEMIBOLD, HBRUSH, HDC, HFONT, HGDIOBJ, OPAQUE, PAINTSTRUCT, PS_SOLID,
     TRANSPARENT,
     DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_TOP,
@@ -75,7 +75,7 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     EnumChildWindows, GetClientRect, GetMessageW, GetWindowRect,
@@ -2549,12 +2549,23 @@ unsafe extern "system" fn window_proc(
         WM_CTLCOLORLISTBOX => {
             let ctl = HWND(lparam.0 as *mut core::ffi::c_void);
             if let Some(app) = app_from(hwnd) {
-                let brush = if ctl == app.rail {
-                    app.brushes.rail
+                // The rail and the settings list are owner-drawn, so the
+                // text colours only matter for the one list box that is not:
+                // the `ComboLBox` a ComboBox spawns when its dropdown opens.
+                // Its parent (the ComboBox) forwards this message here with
+                // `lparam` = that list box. The text is drawn OPAQUE, so the
+                // text background colour must be set to the brush colour:
+                // left at its default (COLOR_WINDOW, white) every unselected
+                // row renders as white text on a white rectangle. The
+                // highlighted row keeps the system highlight colours
+                // (COLOR_HIGHLIGHT / COLOR_HIGHLIGHTTEXT), which stay readable.
+                let (brush, color) = if ctl == app.rail {
+                    (app.brushes.rail, C_RAIL)
                 } else {
-                    app.brushes.list
+                    (app.brushes.list, C_BG)
                 };
                 SetTextColor(HDC(wparam.0 as *mut core::ffi::c_void), COLORREF(C_TEXT));
+                SetBkColor(HDC(wparam.0 as *mut core::ffi::c_void), COLORREF(color));
                 SetBkMode(HDC(wparam.0 as *mut core::ffi::c_void), OPAQUE);
                 return LRESULT(brush.0 as isize);
             }
@@ -2661,7 +2672,7 @@ unsafe extern "system" fn window_proc(
                     if let Some(app) = app_from(hwnd) {
                         app.selected = None;
                         app.refresh_list();
-                        let _ = SetFocus(app.editor);
+                        // No SetFocus here: see the note in ID_LIST.
                     }
                 }
                 ID_LIST => {
@@ -2669,7 +2680,16 @@ unsafe extern "system" fn window_proc(
                         let row = app.selected_row();
                         app.selected = app.visible.get(row.max(0) as usize).copied();
                         app.refresh_detail();
-                        let _ = SetFocus(app.editor);
+                        // Deliberately NOT SetFocus(app.editor) here. This
+                        // handler runs synchronously inside the listbox's own
+                        // WM_LBUTTONDOWN (via LBN_SELCHANGE). The listbox takes
+                        // focus on button-down (LBN_SETFOCUS) and cancels the
+                        // selection change if it loses focus before the click
+                        // completes, so moving focus to the editor here makes
+                        // the clicked row snap back to the previous one and the
+                        // detail pane never follows the mouse. Keyboard works
+                        // because no focus change happens on VK_DOWN. Focus
+                        // stays on the list; the user clicks into the editor.
                     }
                 }
                 ID_EDITOR | ID_EDITOR2 => {
