@@ -215,12 +215,21 @@ The GitHub Actions workflow in
 `.github/workflows/build-windows-arm64.yml` does the same thing on a
 `windows-11-arm` runner and uploads the installer as an artifact, so a
 release can be cut without a local ARM64 machine. Tag the commit and push
-the tag to publish a release:
+the branch and **that one tag by name** to publish a release:
 
 ```
-git tag v0.1.1
-git push port windows-arm --tags
+git tag -a v0.1.1 -m "Voxtype 0.1.1 - Windows on ARM64"
+git push port windows-arm v0.1.1
 ```
+
+Do not use `--tags` here. This repository also carries **upstream's**
+tags (`v0.1.1` from 2025 through `v2.0.0-rc.5`, fetched from `origin`),
+and the workflow runs on every `v*` tag pushed — `--tags` would publish
+all of upstream's tags as releases of the port. For the same reason a
+local `v0.1.1` may already exist before the port's release is tagged
+(`git tag v0.1.1` fails with "already exists"): that one is upstream's,
+not on this branch — `git tag -d v0.1.1` removes it, and it can be
+re-fetched from `origin` at any time.
 
 ## Layout
 
