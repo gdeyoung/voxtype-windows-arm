@@ -219,7 +219,7 @@ the branch and **that one tag by name** to publish a release:
 
 ```
 git tag -a v0.1.1 -m "Voxtype 0.1.1 - Windows on ARM64"
-git push port windows-arm v0.1.1
+git push port windows-arm:main v0.1.1
 ```
 
 Do not use `--tags` here. This repository also carries **upstream's**
