@@ -3575,6 +3575,10 @@ pub fn resolve(key: &str, cfg: &Config) -> Option<Json> {
 
         "audio.device" => json!(cfg.audio.device),
         "audio.max_duration_secs" => json!(cfg.audio.max_duration_secs),
+        "audio.warm_capture" => json!(cfg.audio.warm_capture),
+        "audio.pre_roll_ms" => json!(cfg.audio.pre_roll_ms),
+        "audio.mic_autofix" => json!(cfg.audio.mic_autofix),
+        "audio.mic_autofix_strikes" => json!(cfg.audio.mic_autofix_strikes),
         "audio.keep_failed_recordings" => json!(cfg.audio.keep_failed_recordings),
         "audio.pause_media" => json!(cfg.audio.pause_media),
         "audio.duck_media" => json!(cfg.audio.duck_media),

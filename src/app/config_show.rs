@@ -148,6 +148,10 @@ pub(crate) async fn show_config(config: &config::Config) -> anyhow::Result<()> {
     println!("  device = {:?}", config.audio.device);
     println!("  sample_rate = {}", config.audio.sample_rate);
     println!("  max_duration_secs = {}", config.audio.max_duration_secs);
+    println!("  warm_capture = {}", config.audio.warm_capture);
+    println!("  pre_roll_ms = {}", config.audio.pre_roll_ms);
+    println!("  mic_autofix = {}", config.audio.mic_autofix);
+    println!("  mic_autofix_strikes = {}", config.audio.mic_autofix_strikes);
 
     println!("\n[audio.feedback]");
     println!("  enabled = {}", config.audio.feedback.enabled);
