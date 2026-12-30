@@ -50,6 +50,22 @@ pub struct AudioConfig {
     /// Fade duration in milliseconds for the ducking ramp (0 = instant)
     #[serde(default = "default_duck_media_fade_ms")]
     pub duck_media_fade_ms: u32,
+
+    /// Keep the input stream open between recordings so a hotkey press
+    /// never waits for the device to open. On Windows the SoundWire
+    /// (CS42L43) microphone's DSP powers down ~13 s after the last stream
+    /// closes and the driver blocks `Initialize` for ~1.2 s while it boots,
+    /// so a stream built per recording loses the first 1-2 s of every
+    /// dictation. Off: one stream per recording. While on, the microphone
+    /// shows as in use and a device change needs a daemon restart.
+    #[serde(default)]
+    pub warm_capture: bool,
+
+    /// Audio from this many milliseconds *before* the hotkey press,
+    /// included at the start of the recording (needs `warm_capture`).
+    /// Catches words started just before the key went down. 0 = none.
+    #[serde(default = "default_pre_roll_ms")]
+    pub pre_roll_ms: u32,
     /// Guard settings for captures that deliver no audible input.
     #[serde(default)]
     pub dead_input: DeadInputConfig,
@@ -104,6 +120,8 @@ impl Default for AudioConfig {
             device: default_audio_device(),
             sample_rate: default_audio_sample_rate(),
             max_duration_secs: default_audio_max_duration_secs(),
+            warm_capture: false,
+            pre_roll_ms: default_pre_roll_ms(),
             keep_failed_recordings: default_keep_failed_recordings(),
             pause_media: false,
             pause_media_ignored_players: Vec::new(),
@@ -148,6 +166,10 @@ fn default_duck_media_volume_percent() -> u8 {
 
 fn default_duck_media_fade_ms() -> u32 {
     150
+}
+
+fn default_pre_roll_ms() -> u32 {
+    200
 }
 
 fn default_external_trigger_speech_threshold_dbfs() -> f32 {

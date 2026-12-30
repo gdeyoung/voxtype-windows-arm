@@ -52,6 +52,18 @@ sample_rate = 16000
 # Maximum recording duration in seconds (safety limit)
 max_duration_secs = 60
 
+# Keep the microphone open between recordings so a hotkey press starts
+# capturing immediately. On Windows the SoundWire (CS42L43) microphone's DSP
+# sleeps ~13 s after the last stream closes and takes ~1.2 s to wake, so with
+# a stream built per recording the first 1-2 s of every dictation are lost.
+# While on, the mic shows as in use and a device change needs a daemon
+# restart.
+# warm_capture = false
+
+# Include this many milliseconds of audio from before the hotkey press at the
+# start of each recording (needs warm_capture). 0 disables.
+# pre_roll_ms = 200
+
 # Keep the audio of a recording whose transcription failed, so it can be
 # retried with `voxtype transcribe <file>`. The 20 most recent are kept in
 # ~/.local/state/voxtype/failed-audio/, readable only by you. Set to false to

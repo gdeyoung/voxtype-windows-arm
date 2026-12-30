@@ -46,3 +46,9 @@ pub trait AudioCapture: Send + Sync {
 pub fn create_capture(config: &AudioConfig) -> Result<Box<dyn AudioCapture>, AudioError> {
     Ok(Box::new(cpal_capture::CpalCapture::new(config)?))
 }
+
+/// Open the shared warm input stream ahead of the first recording
+/// (`audio.warm_capture`). A no-op when the option is off.
+pub async fn prewarm_capture(config: &AudioConfig) {
+    cpal_capture::prewarm(config).await;
+}

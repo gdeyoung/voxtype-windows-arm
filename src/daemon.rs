@@ -7255,6 +7255,16 @@ impl Daemon {
         // Write initial state
         self.update_state("idle");
 
+        // Open the microphone now when warm capture is on, so the first
+        // hotkey press records instantly instead of paying the device's
+        // open time (`audio.warm_capture`).
+        if self.config.audio.warm_capture {
+            let warm_config = self.config.audio.clone();
+            tokio::spawn(async move {
+                audio::prewarm_capture(&warm_config).await;
+            });
+        }
+
         // Main event loop
         // Cached transcriber for eager chunk processing during recording
         let mut eager_transcriber: Option<Arc<dyn Transcriber>> = None;
