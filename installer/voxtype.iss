@@ -5,10 +5,10 @@
 ; Then compile this script:
 ;     "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\voxtype.iss
 ;
-; The output lands in installer\output\Voxtype-0.1.0-arm64-setup.exe.
+; The output lands in installer\output\Voxtype-0.1.1-arm64-setup.exe.
 
 #define AppName "Voxtype"
-#define AppVersion "0.1.0"
+#define AppVersion "0.1.1"
 #define AppPublisher "Greg DeYoung"
 #define AppExeName "voxtype.exe"
 #define AppSettingsExeName "voxtype-settings-win.exe"

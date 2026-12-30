@@ -1,3 +1,33 @@
+## 0.1.1
+
+Reliability release for the microphone on Windows-on-ARM64 laptops with a
+SoundWire codec (Snapdragon X, NVIDIA N1X). No new features.
+
+- **Instant start.** The microphone is kept open between recordings
+  (`audio.warm_capture`, 200 ms of pre-roll), so a Copilot-key hold starts
+  capturing in about 50 ms instead of waiting ~1.2 s for the codec's DSP
+  to wake.
+- **Silent holds type nothing.** With `[vad] enabled = true,
+  backend = "energy"`, a recording with no speech is discarded instead of
+  being transcribed into hallucinated text.
+- **Self-healing microphone.** After `audio.mic_autofix_strikes` (default 3)
+  silent recordings in a row, the daemon restarts the Windows audio service
+  through the `VoxTypeFixAudio` scheduled task and reopens the microphone.
+  The same action is on the notification-area menu: **Fix microphone
+  (restart audio service)**.
+- **Daemon watchdog.** The `VoxTypeWatchdog` scheduled task relaunches the
+  daemon if it crashes, and leaves it alone after **Quit**.
+- **Installer.** One optional post-install step (one UAC prompt) registers
+  the two tasks above. Everything else stays per-user.
+- `voxtype config get` and `voxtype config` now report the new `[audio]`
+  keys; the settings window shows them with their values.
+
+Upgrade: run the installer over the existing install and tick the task
+registration step. Background and verification steps:
+[docs/WINDOWS_AUDIO.md](https://github.com/gdeyoung/voxtype-windows-arm/blob/main/docs/WINDOWS_AUDIO.md).
+
+## 0.1.0 — first release
+
 First release of the Windows-on-ARM64 port of Voxtype.
 
 **ARM64 only.** The installer refuses to run on x64 Windows, where the
