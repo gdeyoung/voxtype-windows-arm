@@ -66,6 +66,20 @@ pub struct AudioConfig {
     /// Catches words started just before the key went down. 0 = none.
     #[serde(default = "default_pre_roll_ms")]
     pub pre_roll_ms: u32,
+    /// Restart the Windows audio service when the microphone stops
+    /// delivering audio (default: true). The CS42L43 SoundWire mic endpoint
+    /// can wedge after its DSP power-cycles: every recording then comes back
+    /// empty. After `mic_autofix_strikes` silent recordings in a row the
+    /// daemon runs the `VoxTypeFixAudio` scheduled task, which performs the
+    /// elevated restart this process cannot do itself
+    /// (`installer/windows/vt_fix_audio.ps1`, registered by
+    /// `installer/windows/setup_tasks.ps1`).
+    #[serde(default = "default_mic_autofix")]
+    pub mic_autofix: bool,
+    /// Silent recordings in a row, each held long enough to have been
+    /// speech, before the audio service is restarted (default: 3).
+    #[serde(default = "default_mic_autofix_strikes")]
+    pub mic_autofix_strikes: u32,
     /// Guard settings for captures that deliver no audible input.
     #[serde(default)]
     pub dead_input: DeadInputConfig,
@@ -122,6 +136,8 @@ impl Default for AudioConfig {
             max_duration_secs: default_audio_max_duration_secs(),
             warm_capture: false,
             pre_roll_ms: default_pre_roll_ms(),
+            mic_autofix: default_mic_autofix(),
+            mic_autofix_strikes: default_mic_autofix_strikes(),
             keep_failed_recordings: default_keep_failed_recordings(),
             pause_media: false,
             pause_media_ignored_players: Vec::new(),
@@ -170,6 +186,14 @@ fn default_duck_media_fade_ms() -> u32 {
 
 fn default_pre_roll_ms() -> u32 {
     200
+}
+
+fn default_mic_autofix() -> bool {
+    true
+}
+
+fn default_mic_autofix_strikes() -> u32 {
+    3
 }
 
 fn default_external_trigger_speech_threshold_dbfs() -> f32 {

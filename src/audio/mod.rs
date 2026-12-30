@@ -52,3 +52,10 @@ pub fn create_capture(config: &AudioConfig) -> Result<Box<dyn AudioCapture>, Aud
 pub async fn prewarm_capture(config: &AudioConfig) {
     cpal_capture::prewarm(config).await;
 }
+
+/// Close the warm input stream, if any, so the next recording reopens the
+/// device. Used after the Windows audio service has been restarted: the
+/// old stream belonged to an audiodg that no longer exists.
+pub fn reset_warm_capture() {
+    cpal_capture::warm_shutdown();
+}

@@ -127,6 +127,13 @@ prompt. It lands in `%LOCALAPPDATA%\Programs\Voxtype` and, if you leave
 It is **ARM64-only**. The installer refuses to run on x64 Windows, where
 the binaries could never start.
 
+One optional step asks for administrator consent: **Register the
+microphone self-heal and daemon watchdog tasks**. It registers two
+scheduled tasks — one restarts the Windows audio service when the
+microphone stops delivering audio, the other relaunches the daemon if it
+crashes. Everything else in the install is per-user. See
+[docs/WINDOWS_AUDIO.md](docs/WINDOWS_AUDIO.md).
+
 To uninstall, use the Start-menu entry. It removes the files and the logon
 entry.
 
@@ -248,7 +255,25 @@ secondary_key = "APPS"
 
 `APPS` is the Windows Applications key (`VK_APPS`, `0x5D`). Omit
 `secondary_key` to disable the alternative key. After changing either value,
-restart Voxtype. The same settings are available through the CLI:
+restart Voxtype.
+
+On the RTX Spark laptops (NVIDIA N1X, Cirrus CS42L43 SoundWire codec) these
+three blocks make dictation instant and self-recovering — what each does
+and how to verify it is in [docs/WINDOWS_AUDIO.md](docs/WINDOWS_AUDIO.md):
+
+```toml
+[audio]
+warm_capture = true     # keep the mic open; key-down starts recording in ~50 ms
+pre_roll_ms = 200       # include the last 200 ms before the press
+mic_autofix = true      # restart the audio service after 3 silent recordings
+mic_autofix_strikes = 3
+
+[vad]
+enabled = true          # silent holds type nothing instead of hallucinations
+backend = "energy"
+```
+
+The same settings are available through the CLI:
 
 ```
 voxtype config set hotkey.secondary_key APPS

@@ -64,6 +64,13 @@ max_duration_secs = 60
 # start of each recording (needs warm_capture). 0 disables.
 # pre_roll_ms = 200
 
+# Restart the Windows audio service when the microphone stops delivering
+# audio: after mic_autofix_strikes silent recordings in a row (each held at
+# least a second), the daemon runs the VoxTypeFixAudio scheduled task.
+# Windows only; needs installer/windows/setup_tasks.ps1 run once, elevated.
+# mic_autofix = true
+# mic_autofix_strikes = 3
+
 # Keep the audio of a recording whose transcription failed, so it can be
 # retried with `voxtype transcribe <file>`. The 20 most recent are kept in
 # ~/.local/state/voxtype/failed-audio/, readable only by you. Set to false to

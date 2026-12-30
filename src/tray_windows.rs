@@ -47,6 +47,7 @@ const MENU_TOGGLE_RECORDING: u32 = 101;
 const MENU_OPEN_LOGS: u32 = 102;
 const MENU_QUIT: u32 = 103;
 const MENU_RESTART: u32 = 104;
+const MENU_FIX_MIC: u32 = 105;
 
 /// A double click sends the button-up that ends the first click, then the
 /// double click itself, then another button-up. This remembers that a double
@@ -62,6 +63,9 @@ struct Shared {
     /// Set when the user asks the daemon to restart from the menu. A
     /// restart is how a setting that needs one takes effect.
     restart: AtomicBool,
+    /// Set when the user asks for the microphone fix from the menu: the
+    /// audio service restart that unwedges a silent mic (`audio.mic_autofix`).
+    fix_mic: AtomicBool,
     /// The tray's hidden window, once it exists. Kept as an integer because
     /// `HWND` holds a raw pointer, which cannot cross a thread boundary.
     hwnd: AtomicIsize,
@@ -76,6 +80,7 @@ impl Default for Shared {
             state: Mutex::new(TrayState::Idle),
             quit: AtomicBool::new(false),
             restart: AtomicBool::new(false),
+            fix_mic: AtomicBool::new(false),
             hwnd: AtomicIsize::new(0),
             state_file: Mutex::new(None),
         }
@@ -142,6 +147,12 @@ impl TrayRuntime {
     /// Whether the user asked the daemon to restart from the tray menu.
     pub fn restart_requested(&self) -> bool {
         self.shared.restart.load(Ordering::SeqCst)
+    }
+
+    /// Whether the user asked for the microphone fix from the tray menu.
+    /// Reading it clears the request: the daemon keeps running after it.
+    pub fn fix_mic_requested(&self) -> bool {
+        self.shared.fix_mic.swap(false, Ordering::SeqCst)
     }
 
     fn post(&self, message: u32) {
@@ -301,6 +312,9 @@ fn show_menu(hwnd: HWND) {
         let restart = wide("Restart Voxtype");
         let _ = AppendMenuW(menu, MF_STRING, MENU_RESTART as usize, PCWSTR(restart.as_ptr()));
 
+        let fix_mic = wide("Fix microphone (restart audio service)");
+        let _ = AppendMenuW(menu, MF_STRING, MENU_FIX_MIC as usize, PCWSTR(fix_mic.as_ptr()));
+
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
 
         let quit = wide("Quit Voxtype");
@@ -335,6 +349,10 @@ fn show_menu(hwnd: HWND) {
             MENU_RESTART => {
                 tracing::info!("Restart requested from the notification-area icon");
                 shared().restart.store(true, Ordering::SeqCst);
+            }
+            MENU_FIX_MIC => {
+                tracing::info!("Microphone fix requested from the notification-area icon");
+                shared().fix_mic.store(true, Ordering::SeqCst);
             }
             MENU_QUIT => {
                 tracing::info!("Quit requested from the notification-area icon");

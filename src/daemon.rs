@@ -410,6 +410,14 @@ fn cancel_applies_to(state: &State) -> bool {
 /// it signals the daemon, stamped with [`trigger_stamp`].
 pub const START_REQUEST_FILE: &str = "start_requested";
 
+/// Written when the daemon stops because the user asked it to (notification
+/// area menu, Ctrl+C), and removed when it starts. The `VoxTypeWatchdog`
+/// scheduled task restarts a daemon that is not running *unless* this file
+/// exists: a crash or a Task Manager kill never reaches the write, a quit
+/// does, so "Quit Voxtype" stays quit until the next logon.
+#[cfg(target_os = "windows")]
+pub const STOPPED_BY_USER_FILE: &str = "stopped_by_user";
+
 /// Capacity, in chunks, of the channel feeding captured audio to a streaming
 /// backend. The sliding-window engine only drains it between inference
 /// passes, so it must hold at least one pass worth of audio or the overflow
@@ -1428,6 +1436,9 @@ pub struct Daemon {
     eager_decoded: Arc<std::sync::atomic::AtomicBool>,
     // Voice Activity Detection (filters silence-only recordings)
     vad: Option<Arc<dyn crate::vad::VoiceActivityDetector>>,
+    /// Silent recordings in a row; a run of them is what a wedged
+    /// microphone looks like (see `note_silent_recording`).
+    mic_silent_strikes: u32,
     // Meeting mode daemon (optional, created when meeting starts)
     meeting_daemon: Option<meeting_compat::MeetingDaemon>,
     // Meeting state file path
@@ -1743,6 +1754,7 @@ impl Daemon {
             eager_chunk_tasks: Vec::new(),
             eager_decoded: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             vad,
+            mic_silent_strikes: 0,
             meeting_daemon: None,
             meeting_state_file_path,
             #[cfg(not(target_os = "windows"))]
@@ -2070,6 +2082,22 @@ impl Daemon {
 
     #[cfg(not(target_os = "windows"))]
     fn restart_requested(&self) -> bool {
+        false
+    }
+
+    /// Whether the user asked for the microphone fix from the notification
+    /// area menu. Reading it clears the request, since the daemon keeps
+    /// running afterwards.
+    #[cfg(target_os = "windows")]
+    fn fix_mic_requested(&self) -> bool {
+        self.tray
+            .as_ref()
+            .map(|tray| tray.fix_mic_requested())
+            .unwrap_or(false)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn fix_mic_requested(&self) -> bool {
         false
     }
 
@@ -3876,6 +3904,75 @@ impl Daemon {
             Lifetime::Millis(10_000),
         )
         .await;
+    }
+
+    /// Count a recording that came back with nothing in it while the key
+    /// was held long enough to have been speech. A mic that has stopped
+    /// delivering audio (the CS42L43 SoundWire endpoint wedges that way after
+    /// its DSP power-cycles) shows as a run of these; anything transcribed
+    /// clears the count. A tap under a second is not evidence either way.
+    fn note_silent_recording(&mut self, audio_duration: f32) {
+        if audio_duration < 1.0 {
+            return;
+        }
+        self.mic_silent_strikes = self.mic_silent_strikes.saturating_add(1);
+        let needed = self.config.audio.mic_autofix_strikes.max(1);
+        if !self.config.audio.mic_autofix || self.mic_silent_strikes < needed {
+            return;
+        }
+        self.mic_silent_strikes = 0;
+        self.run_mic_autofix(format!("{needed} silent recordings in a row"));
+    }
+
+    /// Restart the Windows audio service through the `VoxTypeFixAudio`
+    /// scheduled task. The daemon runs unelevated and cannot stop Audiosrv
+    /// itself; the task, registered with highest privileges by
+    /// `installer/windows/setup_tasks.ps1`, runs `vt_fix_audio.ps1`, and
+    /// `schtasks /Run` is allowed from a normal process. Non-Windows hosts
+    /// have no such service; the request is only logged.
+    fn run_mic_autofix(&self, reason: String) {
+        tracing::warn!(
+            "Microphone appears wedged ({}); restarting the Windows audio service \
+             through the VoxTypeFixAudio task",
+            reason
+        );
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let mut command = std::process::Command::new("schtasks");
+            command
+                .args(["/Run", "/TN", r"\VoxTypeFixAudio"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            // `schtasks /Run` returns as soon as the task is triggered; the
+            // restart itself takes a couple of seconds off in the task.
+            std::thread::spawn(move || match command.output() {
+                Ok(out) if out.status.success() => tracing::warn!(
+                    "Audio service restart requested; the next dictation should capture normally"
+                ),
+                Ok(out) => tracing::error!(
+                    "The VoxTypeFixAudio task did not run ({}): {}. Register it with \
+                     installer/windows/setup_tasks.ps1 (run once, elevated).",
+                    out.status,
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ),
+                Err(e) => tracing::error!("Could not run schtasks: {e}"),
+            });
+            // Audiosrv comes back within a couple of seconds and the old
+            // stream dies with it. Drop the warm stream after that so the
+            // next recording reopens the device against the new audiodg
+            // instead of riding a stream the service no longer knows.
+            tokio::spawn(async {
+                tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                crate::audio::reset_warm_capture();
+                tracing::info!("Warm capture stream dropped after the audio service restart; the next recording reopens the device");
+            });
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = reason;
     }
 
     /// The microphone could not be opened. The error beep alone goes
@@ -5975,9 +6072,10 @@ impl Daemon {
                     }
 
                     // Voice Activity Detection: skip if no speech detected
-                    if let Some(ref vad) = self.vad {
+                    if let Some(vad) = self.vad.clone() {
                         match vad.detect(&samples) {
                             Ok(result) if !result.has_speech => {
+                                self.note_silent_recording(audio_duration);
                                 self.report_no_speech(&result).await;
                                 self.publish_empty_outcome();
                                 self.reset_to_idle(state).await;
@@ -6034,6 +6132,13 @@ impl Daemon {
                 }
                 Err(e) => {
                     tracing::warn!("Recording error: {}", e);
+                    if matches!(e, crate::error::AudioError::EmptyRecording) {
+                        // Held long enough to speak, yet nothing arrived: the
+                        // one symptom a wedged microphone gives.
+                        self.note_silent_recording(
+                            state.recording_duration().map(|d| d.as_secs_f32()).unwrap_or(0.0),
+                        );
+                    }
                     #[cfg(not(target_os = "windows"))]
                     self.history_note(|p| {
                         p.outcome(
@@ -6148,6 +6253,7 @@ impl Daemon {
                         self.recording_engine
                     );
                     tracing::debug!("Transcribed: {:?}", text);
+                    self.mic_silent_strikes = 0;
                     self.record_model_upgrade_success();
 
                     // Resolve the profile before cleanup because vocabulary is
@@ -6879,6 +6985,11 @@ impl Daemon {
     /// Run the daemon main loop
     pub async fn run(&mut self) -> Result<()> {
         tracing::info!("Starting voxtype daemon");
+
+        // A daemon that is running was not quit; clear the marker the
+        // watchdog honours (see `STOPPED_BY_USER_FILE`).
+        #[cfg(target_os = "windows")]
+        let _ = std::fs::remove_file(Config::runtime_dir().join(STOPPED_BY_USER_FILE));
 
         // When Explorer starts the daemon at logon it gives the process a
         // console window, and that window would sit on the desktop for the
@@ -8438,6 +8549,10 @@ impl Daemon {
                         tracing::info!("Quit requested from the notification-area icon");
                         break;
                     }
+                    if self.fix_mic_requested() {
+                        self.mic_silent_strikes = 0;
+                        self.run_mic_autofix("requested from the notification-area icon".to_string());
+                    }
                 }
 
                 // Handle graceful shutdown (SIGTERM from systemctl stop)
@@ -8539,6 +8654,17 @@ impl Daemon {
         #[cfg(target_os = "linux")]
         if let Some(tray) = self.tray.take() {
             tray.shutdown().await;
+        }
+
+        // A watchdog brings the daemon back when it dies without reaching
+        // this point (a crash, a Task Manager kill). A stop that gets here
+        // was asked for, so say so for its benefit.
+        #[cfg(target_os = "windows")]
+        if !self.restart_on_exit {
+            let _ = std::fs::write(
+                Config::runtime_dir().join(STOPPED_BY_USER_FILE),
+                b"quit\n",
+            );
         }
 
         // A restart hands the job to a fresh copy of this daemon.

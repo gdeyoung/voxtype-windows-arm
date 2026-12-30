@@ -559,7 +559,7 @@ fn warm_slot() -> &'static Mutex<Option<WarmHandle>> {
 }
 
 /// Take the current warm stream out of the slot and shut it down.
-fn warm_shutdown() {
+pub(super) fn warm_shutdown() {
     let handle = warm_slot()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
