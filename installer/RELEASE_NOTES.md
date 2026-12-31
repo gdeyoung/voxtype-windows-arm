@@ -1,3 +1,19 @@
+## 0.1.2
+
+Fixes the 0.1.1 installer. No change to the program itself.
+
+- **The task registration step now works.** In 0.1.1 the post-install
+  step that registers the `VoxTypeFixAudio` and `VoxTypeWatchdog` tasks
+  (`vt_setup_tasks.vbs`) failed silently: the script called a method its
+  object does not have, so no UAC prompt appeared and nothing was
+  registered. It now raises the prompt, and if the prompt is declined or
+  cannot be shown, the outcome is written to `setup_tasks.result.txt`
+  next to the installed files.
+
+If you installed 0.1.1 and ticked that step, nothing was registered: run
+this installer over the existing install and tick the step again (one
+UAC prompt), or run `vt_setup_tasks.vbs` from the install folder.
+
 ## 0.1.1
 
 Reliability release for the microphone on Windows-on-ARM64 laptops with a

@@ -5,7 +5,7 @@ This is a port of [Voxtype](https://github.com/peteonrails/voxtype) — the
 upstream project targets Linux and macOS. This repository carries the
 Windows port.
 
-**Version 0.1.1.** The port has its own release line and does not track
+**Version 0.1.2.** The port has its own release line and does not track
 upstream's version numbers.
 
 Only the Windows build lives here. Upstream's macOS, Linux and Nix CI is
@@ -115,7 +115,7 @@ change up on its next start. **Reload** re-reads the file from disk.
 
 ## Install
 
-Download `Voxtype-0.1.1-arm64-setup.exe` from the
+Download `Voxtype-0.1.2-arm64-setup.exe` from the
 [releases page](https://github.com/gdeyoung/voxtype-windows-arm/releases)
 and run it.
 
@@ -172,7 +172,7 @@ That builds the three release binaries and then the installer. Output:
 target\aarch64-pc-windows-msvc\release\voxtype.exe
 target\aarch64-pc-windows-msvc\release\voxtype-osd-win.exe
 target\aarch64-pc-windows-msvc\release\voxtype-settings-win.exe
-installer\output\Voxtype-0.1.1-arm64-setup.exe
+installer\output\Voxtype-0.1.2-arm64-setup.exe
 ```
 
 ### By hand
@@ -208,7 +208,7 @@ machine:
    ```
 3. **Install**
    ```
-   installer\output\Voxtype-0.1.1-arm64-setup.exe
+   installer\output\Voxtype-0.1.2-arm64-setup.exe
    ```
 
 The GitHub Actions workflow in
@@ -218,17 +218,17 @@ release can be cut without a local ARM64 machine. Tag the commit and push
 the branch and **that one tag by name** to publish a release:
 
 ```
-git tag -a v0.1.1 -m "Voxtype 0.1.1 - Windows on ARM64"
-git push port windows-arm:main v0.1.1
+git tag -a v0.1.2 -m "Voxtype 0.1.2 - Windows on ARM64"
+git push port windows-arm:main v0.1.2
 ```
 
 Do not use `--tags` here. This repository also carries **upstream's**
 tags (`v0.1.1` from 2025 through `v2.0.0-rc.5`, fetched from `origin`),
 and the workflow runs on every `v*` tag pushed — `--tags` would publish
 all of upstream's tags as releases of the port. For the same reason a
-local `v0.1.1` may already exist before the port's release is tagged
-(`git tag v0.1.1` fails with "already exists"): that one is upstream's,
-not on this branch — `git tag -d v0.1.1` removes it, and it can be
+local `v0.1.2` may already exist before the port's release is tagged
+(`git tag v0.1.2` fails with "already exists"): that one is upstream's,
+not on this branch — `git tag -d v0.1.2` removes it, and it can be
 re-fetched from `origin` at any time.
 
 ## Layout

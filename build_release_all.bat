@@ -34,7 +34,7 @@ if not exist "%ISCC%" (
 "%ISCC%" installer\voxtype.iss || exit /b 1
 
 echo.
-echo Installer: installer\output\Voxtype-0.1.1-arm64-setup.exe
+echo Installer: installer\output\Voxtype-0.1.2-arm64-setup.exe
 
 :done
 endlocal

@@ -7,7 +7,7 @@ name = "voxtype"
 # Windows-on-ARM port release line. Upstream Voxtype is 1.3.x and tracks
 # Wayland/Linux; this fork has its own independent version line starting at
 # 0.1.0. Do not sync this number with upstream's Cargo.toml version.
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 authors = ["Peter Jackson", "Jean-Paul van Tillo", "Máté Rémiás", "Rob Zolkos", "Dan Heuckeroth", "Igor Warzocha", "Julian Kaiser", "Kevin Miller", "konnsim", "reisset", "Zubair", "Loki Coyote", "Umesh", "Barrett Ruth", "André Silva", "Chmouel Boudjnah", "Christopher Albert", "Phuoc Thinh Vu", "Alexander Bosu-Kellett", "ayoahha", "Toizi", "kakapt", "Rinor Maloku", "Sami Jawhar", "jan Lemata", "Kai Stark", "graysky"]
 description = "Push-to-talk voice-to-text for Windows on ARM64"
